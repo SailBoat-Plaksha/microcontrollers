@@ -12,6 +12,8 @@ set(SENSOR_I2C i2c0 CACHE STRING "Sensor Pico peripheral I2C instance")
 set_property(CACHE SENSOR_I2C PROPERTY STRINGS i2c0 i2c1)
 set(SENSOR_I2C_SDA_PIN 0 CACHE STRING "Sensor Pico SDA GPIO")
 set(SENSOR_I2C_SCL_PIN 1 CACHE STRING "Sensor Pico SCL GPIO")
+set(SENSOR_GPS_UART_TX_PIN 4 CACHE STRING "Sensor GPS UART1 TX GPIO")
+set(SENSOR_GPS_UART_RX_PIN 5 CACHE STRING "Sensor GPS UART1 RX GPIO")
 set(SENSOR_I2C_ADDRESS 0x0A CACHE STRING "Sensor Pico 7-bit address; match Pi config")
 if(NOT SENSOR_I2C MATCHES "^i2c[01]$")
   message(FATAL_ERROR "SENSOR_I2C must be i2c0 or i2c1")
@@ -35,6 +37,19 @@ if(sensor_address_number LESS 3 OR sensor_address_number GREATER 119 OR
    sensor_address_number EQUAL 106 OR sensor_address_number EQUAL 107)
   message(FATAL_ERROR "Sensor address is reserved or conflicts with a boat device")
 endif()
+if(NOT ((SENSOR_GPS_UART_TX_PIN STREQUAL "4" AND SENSOR_GPS_UART_RX_PIN STREQUAL "5") OR
+        (SENSOR_GPS_UART_TX_PIN STREQUAL "8" AND SENSOR_GPS_UART_RX_PIN STREQUAL "9") OR
+        (SENSOR_GPS_UART_TX_PIN STREQUAL "20" AND SENSOR_GPS_UART_RX_PIN STREQUAL "21")))
+  message(FATAL_ERROR "GPS UART1 needs GP4/5, GP8/9, or GP20/21")
+endif()
+set(sensor_sd_pins 12 13 14 15)
+foreach(pin SENSOR_I2C_SDA_PIN SENSOR_I2C_SCL_PIN)
+  if(${pin} EQUAL SENSOR_GPS_UART_TX_PIN OR ${pin} EQUAL SENSOR_GPS_UART_RX_PIN OR
+     "${${pin}}" IN_LIST sensor_sd_pins)
+    message(FATAL_ERROR "${pin} overlaps the GPS UART or microSD SPI")
+  endif()
+endforeach()
+
 pico_sdk_init()
 include(FetchContent)
 FetchContent_Declare(sd_driver
@@ -59,7 +74,8 @@ target_link_libraries(sensor_mcu PRIVATE hardware_uart pico_multicore
   no-OS-FatFS-SD-SDIO-SPI-RPi-Pico)
 target_compile_definitions(sensor_mcu PRIVATE PICO_STACK_SIZE=4096 SENSOR_I2C=${SENSOR_I2C}
   SENSOR_I2C_SDA_PIN=${SENSOR_I2C_SDA_PIN} SENSOR_I2C_SCL_PIN=${SENSOR_I2C_SCL_PIN}
-  SENSOR_I2C_ADDRESS=${SENSOR_I2C_ADDRESS})
+  SENSOR_I2C_ADDRESS=${SENSOR_I2C_ADDRESS}
+  GPS_UART_TX_PIN=${SENSOR_GPS_UART_TX_PIN} GPS_UART_RX_PIN=${SENSOR_GPS_UART_RX_PIN})
 target_include_directories(sensor_mcu PRIVATE include ../../../protocol ../../../protocol/gen/C ../../../protocol/gen/C/arsem_standalone)
 target_link_libraries(sensor_mcu PRIVATE pico_stdlib hardware_i2c hardware_gpio pico_i2c_slave)
 pico_enable_stdio_usb(sensor_mcu 0)

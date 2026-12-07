@@ -28,7 +28,7 @@ Power down before moving wires. The tables give GPIO names **and physical header
 | Loose blue board below the GPS, marked **HW-125** | Regulated SPI microSD adapter. Follow the labels beside the six-pin header, checking the back of the module if needed. |
 | Board with its power light on at the bottom | Boat Pi Zero W, `arsem0.local`. |
 
-Both daughter boards pictured carry original Raspberry Pi Pico boards (RP2040). On each Pico, pins 1, 2 and 3 are GP0, GP1 and GND, in order along the same row. With power disconnected, check whether those three pads already reach a white connector. Then check that the right board’s LSM9DS1 SDA and SCL pads reach that same bus. Use the labeled pads and a meter to identify the white connector pins before plugging into them. [Pico mechanical pinout](https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf)
+Both daughter boards pictured carry original Raspberry Pi Pico boards (RP2040). Leave the sensor board’s two blank connectors unused. With power disconnected, trace the assembled sensor board’s SDA and SCL from the LSM9DS1 pads to the actual Pico GPIOs. The wiring table shows the default build. If the traced pins differ, use the matching firmware configuration before wiring GPS. [Pico mechanical pinout](https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf)
 
 ### Shore radio
 
@@ -71,6 +71,8 @@ Use 3.3 V pull-ups on SDA/SCL. Account for pull-ups already on the Pi and breako
 | IMU supply and GND | Use the breakout's specified input and 3.3 V I²C levels. Configure both devices for I²C mode and check the address straps. |
 
 The config expects LSM9DS1 accelerometer/gyro at `0x6B` and magnetometer at `0x1E`. Alternate straps use `0x6A` and/or `0x1C`. Match `endsem.toml` to the actual straps. The sensor Pico reads GPS directly, publishes position or no-fix, and requests an IMU acquisition from the Pi every ten seconds. This lets the SD logger run without an open browser. [IMU wiring and addressing](sensor-board.md) · [GPS breakout pinout](https://learn.adafruit.com/adafruit-ultimate-gps/pinouts) · [HW-125 power and SPI reference](https://www.circuitstate.com/tutorials/interfacing-catalex-micro-sd-card-module-with-arduino/)
+
+If continuity confirms sensor I²C SDA on GP4 and SCL on GP5, and GP8/GP9 are free, use the RP2040 build `dist/endsem/sensor-pico-i2c-gp4-gp5.uf2`. For that build, connect GPS TX to GP9 (pin 12), and optionally GPS RX to GP8 (pin 11). Pi SDA/SCL still come from Pi header pins 3/5. If continuity shows a different pair, configure `SENSOR_I2C`, `SENSOR_I2C_SDA_PIN`, `SENSOR_I2C_SCL_PIN`, `SENSOR_GPS_UART_TX_PIN` and `SENSOR_GPS_UART_RX_PIN` to match the board.
 
 ### Motor daughter board
 
