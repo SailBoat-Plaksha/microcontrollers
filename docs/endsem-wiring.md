@@ -1,11 +1,11 @@
 # End-sem wiring and bring-up
 
-The shore station is the laptop, a USB-connected Pico, and a REYAX RYLR998. The laptop serves the dashboard at http://127.0.0.1:8080. The boat station is the Pi Zero W at `arsem0.local`, its own RYLR998, a sensor Pico, and a motor Pico. This build provides monitoring, logging, and operator commands. The demonstrations below exercise those functions.
+The shore station is the laptop, a USB-connected Pico, and a REYAX RYLR998. The laptop serves the dashboard at http://127.0.0.1:8080. The boat station is the Pi Zero W at `arsem0.local`, its own UART-connected RYLR998, a sensor Pico, and a motor Pico. This build provides monitoring, logging, and operator commands. The demonstrations below exercise those functions.
 
 ```text
 Laptop browser → laptop groundstation → USB → ground Pico → UART0 → ground RYLR998
                                                                        ⇅ LoRa
-Boat Pi Zero W ↔ UART1 ↔ boat RYLR998
+Boat Pi Zero W ↔ UART1 (/dev/ttyS0) ↔ boat RYLR998
        │
        └─ I²C1, 100 kHz ─┬─ motor Pico  0x08 → H-bridge → sail and rudder
                           ├─ sensor Pico 0x0A ← GPS UART, → microSD SPI
@@ -17,6 +17,18 @@ The radios carry complete MAVLink 2 frames encoded in Base64 for the modem AT in
 ## Bench wiring
 
 Power down before moving wires. The tables give GPIO names **and physical header pin numbers** for the standard 40-pin Pico and Pi Zero headers. They describe the firmware build. Verify continuity from each named signal to the matching driver or peripheral pin on an assembled PCB. The project schematics label a TB6612FNG, a GPS breakout and an LSM9DS1, but do not establish the connector order on the hardware in hand. [Project electronics](https://github.com/SailBoat-Plaksha/electronics/tree/1aaf1be) · [Pico pinout](https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf)
+
+### Identify the boards from the bench photo
+
+| In the photo | Board and firmware |
+|---|---|
+| Large perfboard on the left with the red **TB6612FNG** breakout | Motor daughter board. Use `dist/endsem/motor-pico.uf2`. With USB pointing up as pictured, Pico pin 1 (GP0) is at the top of the left row. |
+| Large perfboard on the right with the black **LSM9DS1 9-DOF** breakout | Sensor daughter board. Use `dist/endsem/sensor-pico.uf2`. With USB pointing left as pictured, Pico pin 1 (GP0) is at the left end of the bottom row. |
+| Small perfboard in the middle with the ceramic antenna marked **PA1616D** | Adafruit Ultimate GPS Breakout v3 on a separate carrier. Trace the carrier header to the labeled GPS pads for TX, VIN and GND. |
+| Loose blue board below the GPS, marked **HW-125** | Regulated SPI microSD adapter. Follow the labels beside the six-pin header, checking the back of the module if needed. |
+| Board with its power light on at the bottom | Boat Pi Zero W, `arsem0.local`. |
+
+Both daughter boards pictured carry original Raspberry Pi Pico boards (RP2040). On each Pico, pins 1, 2 and 3 are GP0, GP1 and GND, in order along the same row. With power disconnected, check whether those three pads already reach a white connector. Then check that the right board’s LSM9DS1 SDA and SCL pads reach that same bus. Use the labeled pads and a meter to identify the white connector pins before plugging into them. [Pico mechanical pinout](https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf)
 
 ### Shore radio
 
@@ -54,11 +66,11 @@ Use 3.3 V pull-ups on SDA/SCL. Account for pull-ups already on the Pi and breako
 | GP13, pin 17 | microSD CS / SS |
 | GP14 SPI1 SCK, pin 19 | microSD SCK / CLK |
 | GP15 SPI1 TX, pin 20 | microSD DI / MOSI |
-| Supply and GND | Use a 3.3 V logic-compatible SPI microSD breakout. Check its **power-input** rating. Some adapter boards put a regulator between VIN and the card. |
+| HW-125 VCC and GND | For the HW-125 version with an AMS1117-3.3 regulator and 74LVC125A buffer, use regulated **5 V on VCC** and common GND. When the sensor Pico is USB-powered, Pico **VBUS pin 40** can supply the adapter. Check the regulator and buffer markings or the adapter's documentation before wiring. Keep the SPI signals at **3.3 V logic**. |
 | IMU SDA and SCL | Shared Pi bus in the previous table |
 | IMU supply and GND | Use the breakout's specified input and 3.3 V I²C levels. Configure both devices for I²C mode and check the address straps. |
 
-The config expects LSM9DS1 accelerometer/gyro at `0x6B` and magnetometer at `0x1E`. Alternate straps use `0x6A` and/or `0x1C`. Match `endsem.toml` to the actual straps. The sensor Pico reads GPS directly, publishes position or no-fix, and requests an IMU acquisition from the Pi every ten seconds. This lets the SD logger run without an open browser. [IMU wiring and addressing](sensor-board.md) · [GPS breakout pinout](https://learn.adafruit.com/adafruit-ultimate-gps/pinouts)
+The config expects LSM9DS1 accelerometer/gyro at `0x6B` and magnetometer at `0x1E`. Alternate straps use `0x6A` and/or `0x1C`. Match `endsem.toml` to the actual straps. The sensor Pico reads GPS directly, publishes position or no-fix, and requests an IMU acquisition from the Pi every ten seconds. This lets the SD logger run without an open browser. [IMU wiring and addressing](sensor-board.md) · [GPS breakout pinout](https://learn.adafruit.com/adafruit-ultimate-gps/pinouts) · [HW-125 power and SPI reference](https://www.circuitstate.com/tutorials/interfacing-catalex-micro-sd-card-module-with-arduino/)
 
 ### Motor daughter board
 
@@ -81,13 +93,13 @@ Encoder and receiver signal highs must suit 3.3 V Pico GPIO. Verify encoder supp
 ## Flash and start
 
 1. **Flash each daughter Pico.** Read the model marking. Hold BOOTSEL while connecting USB and copy the matching UF2 from `dist/endsem/` onto the mounted boot drive. Use `sensor-pico.uf2` or `motor-pico.uf2` for RP2040, and the corresponding `pico2` file for RP2350. Fit a FAT32 microSD card before powering the sensor board.
-2. **Prepare the ground Pico.** Install the [MicroPython firmware for the exact ground Pico model](https://micropython.org/download/) if needed. From the repository root, with only the ground Pico attached as a serial device, run the commands below. Replace `/dev/ttyACM0` with the enumerated port. Install the dependencies with `python3 -m venv .venv` and `.venv/bin/pip install -e '.[groundstation]' mpremote` on a fresh laptop.
+2. **Prepare the shore LoRa Pico.** Install the [MicroPython firmware for the exact Pico model](https://micropython.org/download/) if needed. From the repository root, with the shore LoRa Pico attached by USB, run the commands below. Replace `/dev/ttyACM0` with the enumerated port. Install the dependencies with `python3 -m venv .venv` and `.venv/bin/pip install -e '.[groundstation]' mpremote` on a fresh laptop.
 
    ```bash
    .venv/bin/mpremote connect /dev/ttyACM0 fs cp ground/ground-gateway/bridge.py ground/ground-gateway/config.py ground/ground-gateway/main.py :
    ```
 
-   Power-cycle the ground Pico, then verify its modem from the laptop.
+   Power-cycle the shore LoRa Pico, then verify its modem from the laptop.
 
    ```bash
    .venv/bin/python -m groundstation.modem_check --port /dev/ttyACM0
@@ -99,7 +111,7 @@ Encoder and receiver signal highs must suit 3.3 V Pico GPIO. Verify encoder supp
    ssh -t arsem@arsem0.local 'cd ~/endsem-releases/build-f7BAI4zR/arsem-pi; and ~/arsem-pi/.venv/bin/python -m onboard.boat_brain --config endsem.toml --port /dev/ttyS0 --baud 115200'
    ```
 
-   For an independent Pi/IMU check, stop the boat process and run `~/arsem-pi/.venv/bin/python -m onboard.imu_check --config endsem.toml` in that release directory. Restart the boat process afterward. The Pi's UART pin mux, I²C pin mux and user permissions were checked over SSH with hardware disconnected.
+   For an independent Pi/IMU check, stop the boat process and run `~/arsem-pi/.venv/bin/python -m onboard.imu_check --config endsem.toml` in that release directory. Restart the boat process afterward. The Pi's UART and I²C pin mux and user permissions were checked over SSH with hardware disconnected.
 
 4. **Open the laptop dashboard.** From the repo root run `.venv/bin/boat-groundstation` if the server is stopped. Browse to http://127.0.0.1:8080. Select **LoRa · Pico USB UART0 (AT bridge)** and the actual ground Pico serial port. Use ground modem address **2**, boat address **1**, network **18**, UART **115200** and RF parameters **9,7,1,12** at both ends. Blank frequency retains each modem's stored frequency. Verify the bands match, or set the same approved operating frequency in the GUI and with `--band-hz` on the Pi.
 
