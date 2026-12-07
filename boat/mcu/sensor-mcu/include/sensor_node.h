@@ -22,9 +22,12 @@ typedef struct {
     uint8_t head, count;
     uint32_t dependency_drops, result_drops, telemetry_coalesced;
     uint32_t malformed, rejected, timeouts;
+    uint16_t storage_faults;
+    void (*log_sample)(const mavlink_message_t *message);
 } sensor_node_t;
 
 void sensor_node_init(sensor_node_t *node, const sensor_config_t *config);
+void sensor_node_publish_gps(sensor_node_t *node, const mavlink_gps_raw_int_t *fix);
 void sensor_node_tick(sensor_node_t *node);
 bool sensor_node_receive(sensor_node_t *node, const uint8_t frame[SENSOR_FRAME_BYTES]);
 /* Local Pi-facing API; session zero is reserved for this board-only route. */

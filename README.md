@@ -1,5 +1,7 @@
 # ARSEM packet links
 
+For the two-daughter-board build, see the [end-sem wiring, firmware and bring-up guide](docs/endsem-wiring.md).
+
 For the connected Pi Zero + LSM9DS1 (`0x1E`, `0x6B`), see the
 [copy-and-run quickstart](docs/pi-zero-quickstart.md). Generate the Pi-only
 archive with `python3 scripts/build_pi_bundle.py`; run its IMU diagnostic before

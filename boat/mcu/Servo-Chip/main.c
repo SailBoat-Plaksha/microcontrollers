@@ -32,9 +32,10 @@
 #ifndef MOTOR_STANDBY_PIN
 #define MOTOR_STANDBY_PIN 9
 #endif
-#ifdef BOAT_MIDSEM_DEMO
-#define STANDBY_PIN MOTOR_STANDBY_PIN
-#else
+
+
+#ifndef BOAT_MIDSEM_DEMO
+#undef STANDBY_PIN
 #define STANDBY_PIN 9
 #endif
 

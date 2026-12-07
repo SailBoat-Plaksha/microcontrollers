@@ -1,0 +1,18 @@
+# arsem0.local, onboard Pi Zero W, direct UART radio and two Pico mailboxes.
+[bus]
+number = 1
+hz = 100000
+
+[service]
+comms_enabled = false
+motor_enabled = true
+
+[sensor]
+enabled = true
+address = 0x0A
+component = 159
+
+[lsm9ds1]
+enabled = true
+ag_address = 0x6B
+mag_address = 0x1E

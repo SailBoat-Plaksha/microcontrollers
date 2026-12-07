@@ -21,6 +21,7 @@ def build_bundle(destination: Path) -> Path:
     for name in ("codec.py", "arsem.xml", "gen/arsem_standalone.xml"):
         files[f"protocol/{name}"] = ROOT / "protocol" / name
     files.update({
+        "endsem.toml": ROOT / "boat/pi/onboard/config.endsem.toml",
         "requirements.txt": ROOT / "boat/pi/onboard/requirements.txt",
         "onboard.toml": ROOT / "boat/pi/onboard/config.pi-zero.toml",
         "README.md": ROOT / "docs/pi-zero-quickstart.md",

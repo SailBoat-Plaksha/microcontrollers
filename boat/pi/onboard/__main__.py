@@ -289,7 +289,7 @@ def _frame_priority(frame: bytes) -> int:
         name = codec.decode(frame)["name"]
     except (ValueError, KeyError, struct.error):
         return 1
-    return 0 if name in ("REQUEST_RESULT", "ACTUATOR_STATUS", "NODE_HEALTH", "HEARTBEAT") else 1
+    return 0 if name in ("REQUEST_RESULT", "ACTUATOR_STATUS", "NODE_HEALTH", "HEARTBEAT", "GPS_RAW_INT", "PING", "IMU_SAMPLE") else 1
 
 
 def _radio_message(frame: bytes) -> dict | None:
@@ -315,7 +315,7 @@ def _radio_identity(frame: bytes) -> tuple | None:
         return (name, fields["ground_session"], fields["request_id"])
     if name == "ACTUATOR_STATUS":
         return (name, source, fields["actuator"])
-    if name in ("NODE_HEALTH", "HEARTBEAT", "SCALED_IMU"):
+    if name in ("NODE_HEALTH", "HEARTBEAT", "SCALED_IMU", "GPS_RAW_INT"):
         return (name, source)
     return None
 

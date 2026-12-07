@@ -35,7 +35,9 @@
 
 /* ---- Pins ---- */
 
+#ifndef STANDBY_PIN
 #define STANDBY_PIN 21
+#endif
 
 /* ---- Helper Functions ---- */
 

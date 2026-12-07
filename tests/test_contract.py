@@ -25,7 +25,7 @@ class ProtocolContract(unittest.TestCase):
     def test_crc_values_and_frame_sizes(self):
         expected = {**dict(zip(range(200000, 200013),
                                (139, 49, 131, 143, 158, 201, 198, 121, 188, 90, 56, 71, 32))),
-                    0: 50, 4: 237, 26: 170}
+                    0: 50, 4: 237, 24: 24, 26: 170}
         self.assertEqual(set(codec.MESSAGES), set(expected))
         for message_id, crc_extra in expected.items():
             self.assertEqual(codec.MESSAGES[message_id]["crc_extra"], crc_extra,

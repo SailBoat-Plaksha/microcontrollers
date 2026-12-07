@@ -7,6 +7,7 @@ static int extra_for(uint32_t id) {
     if (id >= 200000u && id <= 200012u) return custom[id - 200000u];
     if (id == 0u) return 50; /* common.xml HEARTBEAT */
     if (id == 4u) return 237; /* common.xml PING */
+    if (id == 24u) return 24; /* common.xml GPS_RAW_INT */
     if (id == 26u) return 170; /* common.xml SCALED_IMU */
     return -1;
 }

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.13)
+cmake_minimum_required(VERSION 3.14)
 if(NOT DEFINED PICO_SDK_PATH AND DEFINED ENV{PICO_SDK_PATH})
   set(PICO_SDK_PATH $ENV{PICO_SDK_PATH})
 endif()
@@ -36,8 +36,28 @@ if(sensor_address_number LESS 3 OR sensor_address_number GREATER 119 OR
   message(FATAL_ERROR "Sensor address is reserved or conflicts with a boat device")
 endif()
 pico_sdk_init()
-add_executable(sensor_mcu main.c sensor_node.c mailbox_transport.c newlib_locks.c)
-target_compile_definitions(sensor_mcu PRIVATE SENSOR_I2C=${SENSOR_I2C}
+include(FetchContent)
+FetchContent_Declare(sd_driver
+  GIT_REPOSITORY https://github.com/carlk3/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico
+  GIT_TAG d5e453404cdbfaa55ab30d285b6ab0b730e84a05)
+FetchContent_Declare(minmea
+  GIT_REPOSITORY https://github.com/kosma/minmea
+  GIT_TAG c43c9e7c5ed788122a9d8a5445679e1594f8a030)
+FetchContent_GetProperties(minmea)
+if(NOT minmea_POPULATED)
+  FetchContent_Populate(minmea)
+endif()
+FetchContent_MakeAvailable(sd_driver)
+add_subdirectory(${sd_driver_SOURCE_DIR}/src sd_driver_lib)
+set(gps_dir ${CMAKE_CURRENT_LIST_DIR}/../../../Sensor-Chip)
+add_executable(sensor_mcu main.c sensor_node.c mailbox_transport.c sd_logger.c
+  gps_fix.c ${gps_dir}/gps.c ${minmea_SOURCE_DIR}/minmea.c)
+# Bare-metal newlib uses UTC. Only GGA parsing is used by this firmware.
+set_source_files_properties(${minmea_SOURCE_DIR}/minmea.c PROPERTIES COMPILE_DEFINITIONS "timegm=mktime")
+target_include_directories(sensor_mcu PRIVATE ${gps_dir}/include ${minmea_SOURCE_DIR})
+target_link_libraries(sensor_mcu PRIVATE hardware_uart pico_multicore
+  no-OS-FatFS-SD-SDIO-SPI-RPi-Pico)
+target_compile_definitions(sensor_mcu PRIVATE PICO_STACK_SIZE=4096 SENSOR_I2C=${SENSOR_I2C}
   SENSOR_I2C_SDA_PIN=${SENSOR_I2C_SDA_PIN} SENSOR_I2C_SCL_PIN=${SENSOR_I2C_SCL_PIN}
   SENSOR_I2C_ADDRESS=${SENSOR_I2C_ADDRESS})
 target_include_directories(sensor_mcu PRIVATE include ../../../protocol ../../../protocol/gen/C ../../../protocol/gen/C/arsem_standalone)

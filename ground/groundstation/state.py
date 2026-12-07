@@ -35,6 +35,7 @@ class GroundStationState:
         self.pings: dict[tuple[int, int], PongReply] = {}
         self.imu: deque[tuple[float, ImuSample | ImuReading]] = deque(maxlen=100)
         self.imu_reading: tuple[float, ImuReading] | None = None
+        self.gps = None
         self.trace: deque[dict] = deque(maxlen=1000)
         self.transport = None
         self.trace_drops = 0
@@ -103,6 +104,7 @@ class GroundStationState:
                 self.motor_reports.clear()
                 self.motor_report_at.clear()
                 self.motor_health = None
+                self.gps = None
                 self.imu_reading = None
                 self.imu.clear()
                 self.uncertain = True
@@ -170,6 +172,9 @@ class GroundStationState:
                               result=fields.get("result"), state=fields.get("state"),
                               target=([fields["target_system"], fields["target_component"]]
                                       if "target_system" in fields else None))
+                if (message["name"] == "GPS_RAW_INT" and event.direction == "in"
+                        and (message["system"], message["component"]) == (1, 159)):
+                    self.gps = (at, fields)
                 if message["name"] == "LINK_STATUS" and event.direction == "in":
                     node = self.nodes.setdefault((message["system"], message["component"]), {})
                     node["link"] = fields

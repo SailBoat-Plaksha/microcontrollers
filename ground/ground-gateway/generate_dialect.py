@@ -3,11 +3,11 @@
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 HEADERS = ROOT / "protocol" / "gen" / "C" / "arsem_standalone"
 MAILBOX_HEADER = ROOT / "protocol" / "mailbox.h"
 MESSAGES = {
-    0: "heartbeat", 4: "ping", 26: "scaled_imu",
+    0: "heartbeat", 4: "ping", 24: "gps_raw_int", 26: "scaled_imu",
     200000: "node_info", 200001: "actuator_setpoint", 200002: "actuator_status",
     200003: "control_authority", 200004: "environmental_sample", 200005: "power_state",
     200006: "link_status", 200007: "bus_grant", 200008: "actuator_request",

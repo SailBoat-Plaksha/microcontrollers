@@ -101,6 +101,8 @@ target_link_libraries(Servo-Chip
 if(BOAT_MIDSEM_DEMO)
     target_compile_definitions(Servo-Chip PRIVATE
         BOAT_MIDSEM_DEMO=1
+        STANDBY_PIN=${MOTOR_STANDBY_PIN}
+        RC_FLAG_PIN=21
         MOTOR_I2C_SDA_PIN=${MOTOR_I2C_SDA_PIN}
         MOTOR_I2C_SCL_PIN=${MOTOR_I2C_SCL_PIN}
         MOTOR_STANDBY_PIN=${MOTOR_STANDBY_PIN}

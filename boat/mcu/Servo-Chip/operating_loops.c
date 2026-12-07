@@ -120,27 +120,19 @@ void start_serial_IO(void) { service_mavlink(); }
 /* ---- RC Control Loops ---- */
 
 void rc_loop(void) {
-  standby(false);
-
-  int rc_sail_error_flag = 0;
-  int rc_rudder_error_flag = 0;
-
-  while(true) {
+  while (mode_pulse_us > RC_SWITCH_THRESHOLD) {
     service_mavlink();
-    // Check for exit conditions, every 2 seconds
-    if (mode_pulse_us <= RC_SWITCH_THRESHOLD) {
-      standby(true); // Bring the motors back to low power mode
-      return; 
+    if (rc_inputs_fresh()) {
+      apply_rc_to_motor(sail_motor, sail_pulse_us);
+      apply_rc_to_motor(rudder_motor, rudder_pulse_us);
+    } else {
+      stopRotate_noStandby(sail_motor);
+      stopRotate_noStandby(rudder_motor);
+      standby(true);
     }
-
-    // Check for exit conditions every 100 runs
-    for (int i = 0; i < 100; i++) {
-      service_mavlink();
-
-      rc_sail_error_flag = apply_rc_to_motor(sail_motor, sail_pulse_us);
-      rc_rudder_error_flag = apply_rc_to_motor(rudder_motor, rudder_pulse_us);
-
-      sleep_ms(20);
-    }
+    sleep_ms(20);
   }
+  stopRotate_noStandby(sail_motor);
+  stopRotate_noStandby(rudder_motor);
+  standby(true);
 }

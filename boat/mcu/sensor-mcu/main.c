@@ -4,6 +4,9 @@
 #include "hardware/gpio.h"
 #include "hardware/structs/rosc.h"
 #include "config.h"
+#include "gps.h"
+#include "gps_fix.h"
+#include "sd_logger.h"
 #include "include/mailbox_transport.h"
 
 static sensor_node_t node;
@@ -15,5 +18,25 @@ int main(void){
     sensor_node_init(&node,&c);sensor_mailbox_init(&mailbox);
     i2c_init(SENSOR_I2C,ARSEM_I2C_BUS_HZ);gpio_set_function(SENSOR_I2C_SDA_PIN,GPIO_FUNC_I2C);gpio_set_function(SENSOR_I2C_SCL_PIN,GPIO_FUNC_I2C);gpio_pull_up(SENSOR_I2C_SDA_PIN);gpio_pull_up(SENSOR_I2C_SCL_PIN);
     i2c_slave_init(SENSOR_I2C,SENSOR_I2C_ADDRESS,sensor_mailbox_callback);
-    while(true){sensor_mailbox_service(&mailbox,&node);sensor_node_tick(&node);tight_loop_contents();}
+    gps_init();
+    sd_logger_start();
+    node.log_sample = sd_logger_record;
+    char sentence[GPS_NMEA_SENTENCE_MAX];
+    uint32_t last_request = 0, request_id = 0;
+    while (true) {
+        sensor_mailbox_service(&mailbox, &node);
+        node.storage_faults = sd_logger_faults();
+        sensor_node_tick(&node);
+        if (gps_read_sentence(sentence, sizeof sentence)) {
+            mavlink_gps_raw_int_t fix;
+            if (gps_decode_gga(sentence, time_us_64(), &fix))
+                sensor_node_publish_gps(&node, &fix);
+        }
+        uint32_t now = clock_ms(NULL);
+        if (now - last_request >= 10000u) {
+            last_request = now;
+            sensor_node_request_local(&node, ++request_id, 2000, 0);
+        }
+        tight_loop_contents();
+    }
 }

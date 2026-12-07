@@ -23,6 +23,7 @@ extern volatile uint32_t sail_pulse_us;
  * @returns 0 on success.
  */
 int setup_rc(void);
+bool rc_inputs_fresh(void);
 
 /**
  * @brief Maps an RC pulse width to a motor speed and direction.

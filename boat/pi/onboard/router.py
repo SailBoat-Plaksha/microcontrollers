@@ -17,7 +17,7 @@ from .config import ServiceConfig
 from .lsm9ds1 import LSM9DS1, LSM9DS1Error, SensorNotReady
 
 ALLOWED_MESSAGES = {
-    "HEARTBEAT", "PING", "SCALED_IMU", "NODE_INFO", "ACTUATOR_STATUS",
+    "GPS_RAW_INT", "HEARTBEAT", "PING", "SCALED_IMU", "NODE_INFO", "ACTUATOR_STATUS",
     "CONTROL_AUTHORITY", "LINK_STATUS", "ACTUATOR_REQUEST", "NODE_HEALTH",
     "REQUEST_RESULT", "ENVIRONMENTAL_SAMPLE", "POWER_STATE", "IMU_REQUEST", "IMU_SAMPLE",
 }
@@ -1032,6 +1032,9 @@ class BoatRouter:
         now = self.clock()
         self.node_last_seen[source] = now
         name, fields = message["name"], message["fields"]
+        if name == "GPS_RAW_INT" and source != (1, self.config.sensor_component):
+            self._event("rejected", "GPS source differs from configured sensor", frame, source)
+            return
         if name == "NODE_HEALTH":
             prior = self.node_boot_ids.get(source)
             boot = fields["boot_id"]
@@ -1064,6 +1067,16 @@ class BoatRouter:
             if health is not None and now - health[0] <= 5.0:
                 self.motor_reconcile_required = False
         elif name == "IMU_SAMPLE" and source == (1, self.config.sensor_component):
+            if fields["ground_session"] == 0 and fields["target_component"] == 1:
+                # The periodic logger returns a receipt to the Pi for its own request.
+                outcome = self._sensor_local_outcomes.get(fields["request_id"])
+                if outcome and outcome[2] >= now and fields["target_system"] == 1:
+                    sent = codec.decode(outcome[1])["fields"]
+                    if (fields["path"] == 1 and fields["acquisition_boot_id"] == self.boot_id
+                            and fields["sample_seq"] == sent["sample_seq"]
+                            and fields["status"] == sent["status"]):
+                        self._event("imu_sample", "sensor acknowledged local IMU sample", frame, source)
+                        return
             request_key = (ids.SYSTEM_GROUND, ids.COMPONENT_GROUND,
                            fields["ground_session"], fields["request_id"])
             pending = self._imu_pending.get(request_key)

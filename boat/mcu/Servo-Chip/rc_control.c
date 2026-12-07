@@ -29,12 +29,24 @@
 #endif
 
 #define DEADBAND 25
+#define RC_MAX_AGE_MS 150
+
+static volatile uint32_t rudder_seen_ms, sail_seen_ms, mode_seen_ms;
 
 /* -- Store the time variables -- */
 volatile uint32_t rudder_pulse_us = 1500;
 volatile uint32_t sail_pulse_us = 1500;
 
 volatile uint32_t mode_pulse_us = 1000;
+
+bool rc_inputs_fresh(void) {
+    uint32_t rudder = rudder_seen_ms, sail = sail_seen_ms, mode = mode_seen_ms;
+    uint32_t now = to_ms_since_boot(get_absolute_time());
+    return rudder && sail && mode && now - rudder <= RC_MAX_AGE_MS &&
+           now - sail <= RC_MAX_AGE_MS && now - mode <= RC_MAX_AGE_MS &&
+           rudder_pulse_us >= 800 && rudder_pulse_us <= 2200 &&
+           sail_pulse_us >= 800 && sail_pulse_us <= 2200 && mode_pulse_us <= 2200;
+}
 
 // Pulse start times
 static absolute_time_t rudder_rise_time;
@@ -94,6 +106,9 @@ int setup_rc(void){
     pinnit(SAIL_PIN);
 
     pinnit(RC_FLAG_PIN);
+    gpio_pull_down(RUDDER_PIN);
+    gpio_pull_down(SAIL_PIN);
+    gpio_pull_down(RC_FLAG_PIN);
     
     gpio_set_irq_enabled_with_callback(
         RUDDER_PIN,                                 // Pin

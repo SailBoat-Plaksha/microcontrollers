@@ -5,7 +5,7 @@ This checklist records work still required before physical deployment. Source in
 ## Identify and map hardware
 
 - [ ] Record exact Pico variant/revision, servo or geared motor model, driver board/model, encoder model and counts specification, RC receiver/transmitter, radio model/configuration, and IMU model/address.
-- [ ] With power off, trace and record all GPIO connections against the actual board. In this branch, `rc_control.c` configures RC mode GP21, but `main.c` and `operating_loops.c` declare GP9; `main.c` declares motor standby GP9 while `servo.c`/`servo.h` use GP21, overlapping the configured RC mode input. The current `main.c` motor outputs GP10–GP15 do not overlap the current RC inputs GP18/GP19. Resolve these assignments against board wiring. Older `dev` used motor outputs GP18/GP19 and conflicts with those RC inputs, but those are not the current branch assignments. Confirm encoder pins GP2–GP5 and every other occupied pin.
+- [ ] Trace the assembled board against the [end-sem wiring table](endsem-wiring.md). The integrated motor build assigns standby to GP9 and RC mode to GP21 across translation units.
 - [ ] Confirm reference ground, logic levels, pull-ups, motor supply, polarity and driver enable/standby behavior from the actual component documentation and measurements.
 - [ ] Establish safe motor disconnect/disable procedure before applying power. The integrated demo build disables the startup motor sweep, but legacy builds that use `startup_tests()` still move both motors at startup. Confirm the selected build path before powering motors.
 

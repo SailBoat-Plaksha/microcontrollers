@@ -104,6 +104,7 @@ def _connect(mode, port, baud, ssh_host, radio_settings=None):
             STATE.mode, STATE.detail = transport.name, "Opening transport…"
             STATE.uncertain, STATE.busy, STATE.feedback_valid = True, False, False
             STATE.motor_report = STATE.motor_health = None
+            STATE.gps = None
             STATE.imu_reading = None
             STATE.imu.clear()
             STATE.nodes.clear()
@@ -337,6 +338,7 @@ def build_ui(ui):
                             node_labels[key] = ui.label("No heartbeat/status").classes("whitespace-pre-wrap text-sm")
 
         with ui.card().classes("w-full"):
+            gps_text = ui.label("GPS · waiting for sensor board")
             ui.label("On-demand IMU · Pi acquisition owner").classes("text-lg font-medium")
             with ui.row().classes("w-full flex-wrap items-center gap-2"):
                 read_imu_btn = ui.button("Read IMU", color="primary")
@@ -396,6 +398,15 @@ def build_ui(ui):
                 mode_badge.classes(replace="rounded px-3 py-2 font-semibold " +
                     ("bg-emerald-100 text-emerald-950" if connected else "bg-amber-100 text-amber-950"))
                 detail_label.set_text(STATE.detail + (" · SIMULATED VALUES" if simulation else ""))
+                gps_summary = "GPS · waiting for sensor board"
+                if connected and STATE.gps:
+                    received, fix = STATE.gps
+                    position = "no fix"
+                    if fix["fix_type"] >= 2:
+                        position = f'{fix["lat"] / 1e7:.6f}°, {fix["lon"] / 1e7:.6f}°'
+                    gps_summary = (f'GPS · {position} · {fix["satellites_visible"]} satellites'
+                                   f' · received {now - received:.0f} s ago')
+                gps_text.set_text(gps_summary)
                 can_move = STATE.can_move()
                 absolute_btn.set_enabled(can_move)
                 left_btn.set_enabled(can_move)
@@ -451,6 +462,10 @@ def build_ui(ui):
                     h = "health unknown" if health is None else (
                         f"boot {health.boot_id} · faults 0x{health.fault_flags:04x} · "
                         f"queue drops {health.queue_drops} · feedback {health.feedback_valid}")
+                    if source == (1, 159) and health:
+                        h += " · SD offline" if health.fault_flags & 1 else " · SD mounted"
+                        if health.fault_flags & 2:
+                            h += " · log loss since boot"
                     link = node.get("link")
                     errors = ("link errors unknown" if link is None else
                               f"link RX/TX errors {link['rx_errors']}/{link['tx_errors']}")

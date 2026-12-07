@@ -279,6 +279,7 @@ static void handle_pi_sample(sensor_node_t *node,
         memset(values + 6, 0, 3 * sizeof(int16_t));
     }
 
+    if (node->log_sample) node->log_sample(message);
     memcpy(axes, values, sizeof axes);
     cached_at = now;
     cached_age_ms = sample.sample_age_ms;
@@ -418,6 +419,13 @@ bool sensor_node_receive(sensor_node_t *node,
     return true;
 }
 
+void sensor_node_publish_gps(sensor_node_t *node, const mavlink_gps_raw_int_t *fix) {
+    mavlink_message_t message;
+    mavlink_msg_gps_raw_int_encode(1, ARSEM_COMPONENT_SENSOR, &message, fix);
+    if (node->log_sample) node->log_sample(&message);
+    (void)queue_message(node, &message, 2);
+}
+
 void sensor_node_tick(sensor_node_t *node) {
     uint32_t now = sensor_node_now(node);
     for (unsigned i = 0; i < SENSOR_CACHE_CAPACITY; i++) {
@@ -443,7 +451,7 @@ void sensor_node_tick(sensor_node_t *node) {
                          node->rejected + node->timeouts;
         mavlink_message_t health;
         mavlink_msg_node_health_pack(
-            1, ARSEM_COMPONENT_SENSOR, &health, sensor_boot_id, now, 0,
+            1, ARSEM_COMPONENT_SENSOR, &health, sensor_boot_id, now, node->storage_faults,
             valid_fields, (uint16_t)(drops > 65535u ? 65535u : drops), 0, 0);
         (void)queue_message(node, &health, 2);
         last_health = now;

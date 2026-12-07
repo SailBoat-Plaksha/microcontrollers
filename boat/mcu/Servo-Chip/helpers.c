@@ -25,7 +25,7 @@ void poutit(int pin) {
 }
 
 void motor_init(mState* motor) {
-    pinnit(motor->calibration_pin);
+    if (motor->calibration_pin >= 0) pinnit(motor->calibration_pin);
 
     pinnit(motor->encoder_pin1);
     pinnit(motor->encoder_pin2);

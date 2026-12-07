@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = ROOT.parent
 UPSTREAM = ROOT / "upstream"
-STANDARD_MESSAGES = ("HEARTBEAT", "PING", "SCALED_IMU")
+STANDARD_MESSAGES = ("HEARTBEAT", "PING", "SCALED_IMU", "GPS_RAW_INT")
 
 
 def verify_upstream() -> None:
