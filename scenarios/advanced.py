@@ -31,11 +31,12 @@ def _load_relay():
         raise RuntimeError("cc compiler required for comms relay scenarios")
     tmp = tempfile.TemporaryDirectory(prefix="boat-scenarios-relay-")
     so = Path(tmp.name) / "libscenario_relay.so"
+    comms_dir = ROOT / "boat/mcu/comms-mcu" if (ROOT / "boat/mcu/comms-mcu").is_dir() else ROOT / "comms-mcu"
     subprocess.run([cc, "-std=c11", "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror",
-        "-I" + str(ROOT / "comms-mcu/include"), "-I" + str(ROOT / "protocol"),
+        "-I" + str(comms_dir / "include"), "-I" + str(ROOT / "protocol"),
         "-I" + str(ROOT / "protocol/gen/C"),
         "-I" + str(ROOT / "protocol/gen/C/arsem_standalone"),
-        str(ROOT / "comms-mcu/relay.c"), str(ROOT / "comms-mcu/modem.c"),
+        str(comms_dir / "relay.c"), str(comms_dir / "modem.c"),
         str(ROOT / "scenarios/relay_ctypes.c"), "-o", str(so)],
         check=True, capture_output=True, text=True)
     lib = ctypes.CDLL(str(so))
@@ -75,7 +76,7 @@ def _actual_gateway():
     alias.b2a_base64 = binascii.b2a_base64
     alias.a2b_base64 = binascii.a2b_base64
     sys.modules["ubinascii"] = alias
-    path = str(ROOT / "ground-gateway")
+    path = str(ROOT / "ground/ground-gateway" if (ROOT / "ground/ground-gateway").is_dir() else ROOT / "ground-gateway")
     sys.path.insert(0, path)
     try:
         for name in ("config", "dialect", "mavlink_stream", "gateway"):

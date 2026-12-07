@@ -32,15 +32,16 @@ def _load_sensor():
     if not cc: raise RuntimeError("cc compiler required for compiled sensor scenario")
     tmp = tempfile.TemporaryDirectory(prefix="boat-scenarios-sensor-")
     so = Path(tmp.name) / "libscenario_sensor.so"
+    sensor_dir = ROOT / "boat/mcu/sensor-mcu" if (ROOT / "boat/mcu/sensor-mcu").is_dir() else ROOT / "sensor-mcu"
     subprocess.run([cc, "-std=c11", "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror",
-        "-I" + str(ROOT / "sensor-mcu/host/fakes"),
-        "-I" + str(ROOT / "sensor-mcu/include"),
+        "-I" + str(sensor_dir / "host/fakes"),
+        "-I" + str(sensor_dir / "include"),
         "-I" + str(ROOT / "protocol"),
         "-I" + str(ROOT / "protocol/gen/C"),
         "-I" + str(ROOT / "protocol/gen/C/arsem_standalone"),
-        str(ROOT / "sensor-mcu/sensor_node.c"),
-        str(ROOT / "sensor-mcu/mailbox_transport.c"),
-        str(ROOT / "sensor-mcu/host/fakes/i2c.c"),
+        str(sensor_dir / "sensor_node.c"),
+        str(sensor_dir / "mailbox_transport.c"),
+        str(sensor_dir / "host/fakes/i2c.c"),
         str(ROOT / "scenarios/sensor_node_ctypes.c"), "-o", str(so)],
         check=True, capture_output=True, text=True)
     lib = ctypes.CDLL(str(so))

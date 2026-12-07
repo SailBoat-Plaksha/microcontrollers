@@ -6,7 +6,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve()
+while ROOT.parent != ROOT and not (ROOT / "protocol").is_dir():
+    ROOT = ROOT.parent
 sys.path.insert(0, str(ROOT))
 from protocol import codec  # noqa: E402
 

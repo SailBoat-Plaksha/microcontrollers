@@ -5,7 +5,10 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+repo_root = Path(__file__).resolve()
+while repo_root.parent != repo_root and not (repo_root / "protocol").is_dir():
+    repo_root = repo_root.parent
+sys.path.insert(0, str(repo_root))
 from protocol.codec import FrameStream
 
 

@@ -40,7 +40,7 @@ add_executable(sensor_mcu main.c sensor_node.c mailbox_transport.c newlib_locks.
 target_compile_definitions(sensor_mcu PRIVATE SENSOR_I2C=${SENSOR_I2C}
   SENSOR_I2C_SDA_PIN=${SENSOR_I2C_SDA_PIN} SENSOR_I2C_SCL_PIN=${SENSOR_I2C_SCL_PIN}
   SENSOR_I2C_ADDRESS=${SENSOR_I2C_ADDRESS})
-target_include_directories(sensor_mcu PRIVATE include ../protocol ../protocol/gen/C ../protocol/gen/C/arsem_standalone)
+target_include_directories(sensor_mcu PRIVATE include ../../protocol ../../protocol/gen/C ../../protocol/gen/C/arsem_standalone)
 target_link_libraries(sensor_mcu PRIVATE pico_stdlib hardware_i2c hardware_gpio pico_i2c_slave)
 pico_enable_stdio_usb(sensor_mcu 0)
 pico_enable_stdio_uart(sensor_mcu 0)

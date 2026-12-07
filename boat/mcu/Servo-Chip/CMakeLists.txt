@@ -55,8 +55,8 @@ add_executable(Servo-Chip
         uart.c
         helpers.c
         servo.c
-        ../protocol/mavlink_min.c
-        ../protocol/actuator_command.c
+        ../../protocol/mavlink_min.c
+        ../../protocol/actuator_command.c
         rc_control.c
         operating_loops.c
         ../motor-mcu/adapter.c
@@ -79,9 +79,9 @@ target_link_libraries(Servo-Chip
 # Add the standard include files to the build
 target_include_directories(Servo-Chip PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}/include
-        ${CMAKE_CURRENT_LIST_DIR}/../protocol
-        ${CMAKE_CURRENT_LIST_DIR}/../protocol/gen/C
-        ${CMAKE_CURRENT_LIST_DIR}/../protocol/gen/C/arsem_standalone
+        ${CMAKE_CURRENT_LIST_DIR}/../../protocol
+        ${CMAKE_CURRENT_LIST_DIR}/../../protocol/gen/C
+        ${CMAKE_CURRENT_LIST_DIR}/../../protocol/gen/C/arsem_standalone
         ${CMAKE_CURRENT_LIST_DIR}/../motor-mcu
 )
 

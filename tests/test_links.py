@@ -88,7 +88,10 @@ class PacketLinks(unittest.TestCase):
         saved = {name: sys.modules.get(name) for name in ("machine", "ubinascii", "utime")}
         try:
             sys.modules.update(machine=fake_machine, ubinascii=binascii, utime=fake_time)
-            spec = importlib.util.spec_from_file_location("base_gateway", ROOT / "Base-Station-LoRA/main.py")
+            gateway_path = ROOT / "ground/Base-Station-LoRA/main.py"
+            if not gateway_path.is_file():
+                gateway_path = ROOT / "Base-Station-LoRA/main.py"
+            spec = importlib.util.spec_from_file_location("base_gateway", gateway_path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             frame = encode("ACTUATOR_SETPOINT", FIELDS)
@@ -110,7 +113,10 @@ class PacketLinks(unittest.TestCase):
         print("MICROPYTHON GATEWAY: same frame and CRC accepted; damage rejected")
 
     def test_master_routes_exact_frame(self):
-        spec = importlib.util.spec_from_file_location("master", ROOT / "Master/master.py")
+        master_path = ROOT / "boat/pi/Master/master.py"
+        if not master_path.is_file():
+            master_path = ROOT / "Master/master.py"
+        spec = importlib.util.spec_from_file_location("master", master_path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         output = io.BytesIO()
