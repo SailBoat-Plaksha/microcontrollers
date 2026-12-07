@@ -13,6 +13,7 @@ from .transports import SerialTransport, SimulationTransport, SSHTransport
 
 _WORKERS = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="boat-io")
 _ACTION_LOCK = __import__("threading").Lock()
+DEFAULT_RADIO_PARAMETER = "9,7,1,12"
 
 
 def _make_pico_at_transport(port, baud, **settings):
@@ -162,7 +163,7 @@ def _check_modem_health(port=None, baud=115200, radio_settings=None):
                 peer_address=settings.get("peer_address", 1),
                 network_id=settings.get("network_id", 18),
                 band_hz=settings.get("band_hz"),
-                parameter=settings.get("parameter", "9,7,1,12"),
+                parameter=settings.get("parameter", DEFAULT_RADIO_PARAMETER),
             )
         except Exception as exc:
             with STATE.lock:
@@ -289,7 +290,7 @@ def build_ui(ui):
                     peer_address = ui.number("Expected boat modem peer", value=1, min=0, max=65535, precision=0).classes("w-48")
                     network_id = ui.number("Network ID", value=18, min=3, max=18, precision=0).classes("w-36")
                     band_hz = ui.input("Band frequency Hz (optional)", value="").classes("w-56")
-                    parameter = ui.input("RF parameters (SF,BW,CR,preamble)", value="9,7,1,12").classes("w-64")
+                    parameter = ui.input("RF parameters (SF,BW,CR,preamble)", value=DEFAULT_RADIO_PARAMETER).classes("w-64")
 
             def on_mode_change(e):
                 val = e.value
@@ -343,14 +344,20 @@ def build_ui(ui):
                 read_imu_btn.disable()
                 read_board_imu_btn.disable()
             imu_text = ui.label("No IMU sample received.").classes("text-sm")
+            axis_names = ("accel x", "accel y", "accel z", "gyro x", "gyro y", "gyro z",
+                          "mag x", "mag y", "mag z")
             chart = ui.echart({"animation": False, "tooltip": {"trigger": "axis"},
-                "legend": {"data": ["accel x", "accel y", "accel z", "gyro x", "gyro y", "gyro z"]},
-                "grid": {"left": 48, "right": 12, "top": 36, "bottom": 28},
-                "xAxis": {"type": "category", "data": []},
-                "yAxis": [{"type": "value", "name": "mg"}, {"type": "value", "name": "mrad/s"}],
-                "series": [{"name": n, "type": "line", "showSymbol": False, "data": [],
-                            "yAxisIndex": 1 if n.startswith("gyro") else 0}
-                           for n in ("accel x", "accel y", "accel z", "gyro x", "gyro y", "gyro z")]})
+                "legend": {"data": list(axis_names), "type": "scroll", "top": 0},
+                "grid": {"left": 55, "right": 115, "top": 50, "bottom": 50},
+                "xAxis": {"type": "category", "name": "Elapsed (s)", "nameLocation": "middle",
+                          "nameGap": 28, "data": []},
+                "yAxis": [{"type": "value", "name": "mg", "position": "left"},
+                          {"type": "value", "name": "mrad/s", "position": "right"},
+                          {"type": "value", "name": "mgauss", "position": "right", "offset": 60}],
+                "series": [{"name": name, "type": "line", "showSymbol": True,
+                            "symbolSize": 5, "connectNulls": False, "data": [], "yAxisIndex": index // 3}
+                           for index, name in enumerate(axis_names)]}).classes("w-full").style("height: 320px")
+            ui.label("Each Read IMU reply adds a point. Invalid groups and failed requests appear as gaps.").classes("text-xs text-slate-600")
 
         with ui.card().classes("w-full"):
             with ui.row().classes("w-full items-center justify-between"):
@@ -481,22 +488,14 @@ def build_ui(ui):
                         f"magnetometer/temperature invalid unless separately reported"
                         + (" · SIMULATED SAMPLE" if simulation else "")
                         + (" · STALE" if age > 2.0 else ""))
-                    recent = list(STATE.imu)[-60:]
-                    data = [[], [], [], [], [], []]
-                    times = []
-                    for sample_at, item in recent:
-                        times.append(f"{sample_at:.1f}")
-                        for index, val in enumerate(item.accel_mg):
-                            data[index].append(val if item.valid_fields & 1 else None)
-                        for index, val in enumerate(item.gyro_mrad_s):
-                            data[index + 3].append(val if item.valid_fields & 2 else None)
-                    chart.options["xAxis"]["data"] = times
-                    for series, points in zip(chart.options["series"], data):
-                        series["data"] = points
-                    chart.update()
                 else:
                     imu_text.set_text("No on-demand IMU reading. Units: accel mg, gyro mrad/s, magnetometer mgauss. Acquisition owner: Pi." +
                                       (" · SIMULATION GENERATES ALL VALUES" if simulation else ""))
+                times, data = STATE.imu_plot_data()
+                chart.options["xAxis"]["data"] = times
+                for series, points in zip(chart.options["series"], data):
+                    series["data"] = points
+                chart.update()
                 recent_trace = list(STATE.trace)[-30:]
                 trace_text.set_text((f"TRACE EVENTS DROPPED: {STATE.trace_drops}\n" if STATE.trace_drops else "") +
                                     "\n".join(json.dumps(item, default=str, separators=(",", ":"))

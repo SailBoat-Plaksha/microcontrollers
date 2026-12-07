@@ -37,7 +37,7 @@ class LoRaModemTransport:
     MAX_RADIO_PAYLOAD = codec.MAX_RADIO_TEXT
 
     def __init__(self, port, baudrate=115200, *, local_address=2, peer_address=1,
-                 network_id=18, band_hz=None, parameter="10,7,1,12",
+                 network_id=18, band_hz=None, parameter="9,7,1,12",
                  serial_factory=None, command_timeout_s=3.0, send_gap_s=0.0,
                  queue_limit=32):
         for name, value, low, high in (("local_address", local_address, 0, 65535),
@@ -68,6 +68,10 @@ class LoRaModemTransport:
         if (not 5 <= sf <= 11 or not 7 <= bandwidth <= 9 or not 1 <= coding_rate <= 4
                 or not 4 <= preamble <= 24 or (network_id != 18 and preamble != 12)):
             raise ValueError("parameter values are outside RYLR998 limits for this network")
+        if sf > {7: 9, 8: 10, 9: 11}[bandwidth]:
+            raise ValueError("RYLR998 spreading factor is too high for the selected bandwidth: "
+                             "125 kHz (7) supports at most SF9, 250 kHz (8) SF10, "
+                             "and 500 kHz (9) SF11")
         if (isinstance(command_timeout_s, bool) or not isinstance(command_timeout_s, (int, float))
                 or not math.isfinite(command_timeout_s) or command_timeout_s <= 0
                 or isinstance(send_gap_s, bool) or not isinstance(send_gap_s, (int, float))
@@ -234,7 +238,8 @@ class LoRaModemTransport:
                     valid_prefix = result.startswith(response_prefix.decode("ascii"))
             if result != "ok" and not valid_prefix:
                 self.stats["tx_errors"] += 1
-                raise OSError(f"RYLR998 rejected command: {result}")
+                detail = f" {command.decode('ascii').strip()}" if config else ""
+                raise OSError(f"RYLR998 rejected command{detail}: {result}")
             if config:
                 self.stats["config_commands"] += 1
             elif response_prefix is None:

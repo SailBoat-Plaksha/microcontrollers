@@ -35,7 +35,7 @@ class FakeSerial:
             "address": "2",
             "network": "18",
             "band": "915000000",
-            "parameter": "10,7,1,12",
+            "parameter": "9,7,1,12",
         }
 
     def read(self, count=256) -> bytes:
@@ -124,7 +124,7 @@ class ModemCheckTests(unittest.TestCase):
             command_timeout_s=0.2,
             local_address=2,
             network_id=18,
-            parameter="10,7,1,12",
+            parameter="9,7,1,12",
             serial_factory=factory,
         )
 
@@ -136,7 +136,7 @@ class ModemCheckTests(unittest.TestCase):
         # Verify configuration commands and AT queries were performed
         self.assertIn(b"AT+ADDRESS=2", fake.commands)
         self.assertIn(b"AT+NETWORKID=18", fake.commands)
-        self.assertIn(b"AT+PARAMETER=10,7,1,12", fake.commands)
+        self.assertIn(b"AT+PARAMETER=9,7,1,12", fake.commands)
         self.assertIn(b"AT", fake.commands)
         self.assertIn(b"AT+ADDRESS?", fake.commands)
         self.assertIn(b"AT+NETWORKID?", fake.commands)
@@ -186,7 +186,7 @@ class ModemCheckTests(unittest.TestCase):
         self.assertIn("Address:    2", output)
         self.assertIn("Network ID: 18", output)
         self.assertIn("Band:       915000000 Hz", output)
-        self.assertIn("Parameters: 10,7,1,12", output)
+        self.assertIn("Parameters: 9,7,1,12", output)
         self.assertIn("Firmware:   RYLR998_V1.0", output)
         self.assertIn("UID:        0123456789AB", output)
         self.assertIn("STATUS: HEALTHY", output)

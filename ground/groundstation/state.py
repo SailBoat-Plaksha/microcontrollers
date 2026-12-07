@@ -33,7 +33,7 @@ class GroundStationState:
         self.motor_health: NodeHealthReport | None = None
         self.nodes: dict[tuple[int, int], dict] = {}
         self.pings: dict[tuple[int, int], PongReply] = {}
-        self.imu: deque[tuple[float, ImuSample]] = deque(maxlen=100)
+        self.imu: deque[tuple[float, ImuSample | ImuReading]] = deque(maxlen=100)
         self.imu_reading: tuple[float, ImuReading] | None = None
         self.trace: deque[dict] = deque(maxlen=1000)
         self.transport = None
@@ -104,6 +104,7 @@ class GroundStationState:
                 self.motor_report_at.clear()
                 self.motor_health = None
                 self.imu_reading = None
+                self.imu.clear()
                 self.uncertain = True
         elif isinstance(event, TransportLog):
             self.detail = f"{event.transport} log: {event.message}"
@@ -156,6 +157,7 @@ class GroundStationState:
             node["seen"] = at
         elif isinstance(event, ImuReading):
             self.imu_reading = (at, event)
+            self.imu.append((at, event))
             node = self.nodes.setdefault(event.source, {})
             node["seen"] = at
         elif isinstance(event, RawFrameEvent):
@@ -174,6 +176,30 @@ class GroundStationState:
             except ValueError:
                 record["decode_error"] = "invalid frame"
             record["frame_hex"] = event.bytes.hex()
+
+    def imu_plot_data(self):
+        """Return elapsed receive times and nine axes, with invalid groups as gaps.
+
+        Keep historical observations after they age; reject samples that were
+        already stale when received. Errors/timeouts add gaps, never zero data.
+        """
+        with self.lock:
+            recent = list(self.imu)[-60:]
+        times, axes = [], [[] for _ in range(9)]
+        for at, sample in recent:
+            times.append(f"{at - recent[0][0]:.1f}")
+            valid = sample.valid_fields
+            if isinstance(sample, ImuReading):
+                if sample.status != 1 or sample.sample_age_ms > 5000:
+                    valid = 0
+                mag = sample.mag_mgauss
+            else:
+                valid &= 3  # Legacy SCALED_IMU does not establish mag validity.
+                mag = (0, 0, 0)
+            for group, values in enumerate((sample.accel_mg, sample.gyro_mrad_s, mag)):
+                for axis, value in enumerate(values):
+                    axes[group * 3 + axis].append(value if valid & (1 << group) else None)
+        return times, axes
 
     def can_move(self):
         return self.can_move_actuator(1)

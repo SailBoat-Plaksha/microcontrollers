@@ -6,6 +6,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from boat.ids import COMPONENT_GROUND, COMPONENT_SENSOR, SYSTEM_GROUND
 from protocol import codec
@@ -51,6 +52,62 @@ def dependency(request_id=1, *, session=55):
 
 
 class SensorBrokerTests(unittest.TestCase):
+    def test_imu_only_radio_round_trip_has_no_mailbox_io_or_bus_errors(self):
+        from boat.client import ImuReading, PongReply
+        from scenarios.direct_radio import DirectRadioRig
+        config = ServiceConfig(motor_enabled=False, comms_enabled=False, lsm9ds1_enabled=True)
+        bus = SimulatedBus(present=(), register_map=lsm_map())
+        router = BoatRouter(bus, config, clock=self.clock, on_event=self.events.append)
+        fixture = SimpleNamespace(clock=self.clock, router=router, cleanup=router.close)
+        radio = DirectRadioRig(rig=fixture)
+        try:
+            radio.start(reconcile_motor=False)
+            radio.client.ping_all()
+            ticket = radio.client.request_imu("direct")
+            for _ in range(80):
+                radio.pump()
+                readings = [e for e in radio.events if isinstance(e, ImuReading)]
+                pongs = [e for e in radio.events if isinstance(e, PongReply)]
+                if readings and pongs:
+                    break
+            self.assertTrue(any((p.system, p.component) == (1, 1) for p in pongs))
+            self.assertEqual((readings[-1].request_id, readings[-1].status,
+                              readings[-1].valid_fields, readings[-1].source),
+                             (ticket.request_id, 1, 7, (1, 1)))
+            self.assertTrue(bus.operations)
+            self.assertTrue(all(op.address in (0x6B, 0x1E) for op in bus.operations))
+            self.assertFalse(any(e.kind == "bus_error" for e in self.events))
+        finally:
+            radio.close()
+
+    def test_disabled_motor_rejects_commands_without_writes_and_idle_scheduler_is_safe(self):
+        config = ServiceConfig(motor_enabled=False, comms_enabled=False)
+        bus = SimulatedBus(present=())
+        router = BoatRouter(bus, config, clock=self.clock, on_frame=self.output.append)
+        for opcode in (1, 2, 3):
+            command = codec.encode("ACTUATOR_REQUEST", {
+                "request_id": opcode, "ground_session": 42, "delta_cdeg": 0,
+                "timeout_ms": 1000, "max_rate_cdeg_s": 500,
+                "target_system": 1, "target_component": 154,
+                "actuator": 1, "opcode": opcode, "control_source": 3},
+                system=255, component=190)
+            self.assertFalse(router.submit_frame(command, ingress="radio"))
+            router.step()
+        self.assertEqual(bus.operations, [])
+        self.assertEqual(router.queued_writes, 0)
+        results = [codec.decode(f)["fields"] for f in self.output
+                   if codec.decode(f)["name"] == "REQUEST_RESULT"]
+        self.assertEqual([f["state"] for f in results], [6, 6, 6])
+
+    def test_motor_enable_config_is_optional_and_strictly_boolean(self):
+        self.assertTrue(ServiceConfig().motor_enabled)
+        with self.assertRaisesRegex(ValueError, "motor_enabled"):
+            ServiceConfig(motor_enabled="false")
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "imu-only.toml"
+            config.write_text("[service]\nmotor_enabled = false\ncomms_enabled = false\n")
+            self.assertFalse(ServiceConfig.from_toml(config).motor_enabled)
+
     def setUp(self):
         self.clock = Clock()
         self.output = []
@@ -146,6 +203,31 @@ class SensorBrokerTests(unittest.TestCase):
         router.step()
         self.assertEqual(self.samples()[-1]["fields"]["status"], 3)
         self.assertEqual(self.samples()[-1]["fields"]["valid_fields"], 0)
+
+    def test_direct_request_recovers_after_transient_read_error(self):
+        router, bus = self.direct_router(ag_status=0, mag_status=0)
+        self.assertTrue(router.submit_frame(request(), ingress="radio"))
+        self.tick_imu(router)  # initialized, waiting for a conversion
+        bus.inject_fault("imu")
+        self.tick_imu(router)  # failed read invalidates initialization
+        bus.register_map[0x6B][0x17] = 3
+        bus.register_map[0x1E][0x27] = 8
+        self.tick_imu(router)
+        self.assertEqual(self.samples()[-1]["fields"]["status"], 1)
+        self.assertEqual(self.samples()[-1]["fields"]["valid_fields"], 7)
+
+    def test_direct_imu_and_pi_ping_work_without_any_pico(self):
+        router, bus = self.direct_router()
+        bus.present.clear()
+        ping = codec.encode("PING", {"time_usec": 123, "seq": 1,
+            "target_system": 0, "target_component": 0}, system=255, component=190)
+        self.assertTrue(router.submit_frame(ping, ingress="radio"))
+        self.assertTrue(router.submit_frame(request(), ingress="radio"))
+        for _ in range(10):
+            router.step()
+        self.assertTrue(any(codec.decode(frame)["name"] == "PING" for frame in self.output))
+        self.assertEqual(self.samples()[-1]["fields"]["status"], 1)
+        self.assertFalse(any(op.address in (0x09, 0x0A) for op in bus.operations))
 
     def test_truncated_axis_read_never_emits_partial_fake_values(self):
         class ShortReadBus(SimulatedBus):

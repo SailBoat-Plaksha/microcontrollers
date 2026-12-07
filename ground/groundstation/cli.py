@@ -47,7 +47,7 @@ def build_parser():
     parser.add_argument("--network-id", type=int, default=18)
     parser.add_argument("--band-hz", type=int, default=None,
                         help="optional modem frequency in Hz; omitted leaves its current band")
-    parser.add_argument("--parameter", default="10,7,1,12", metavar="SF,BW,CR,PREAMBLE")
+    parser.add_argument("--parameter", default="9,7,1,12", metavar="SF,BW,CR,PREAMBLE")
     return parser
 
 

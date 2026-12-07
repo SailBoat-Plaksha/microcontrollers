@@ -16,9 +16,9 @@ pico_sdk_init()
 add_executable(comms_mcu main.c mailbox_transport.c relay.c modem.c newlib_locks.c)
 target_include_directories(comms_mcu PRIVATE
     include
-    ../../protocol
-    ../../protocol/gen/C
-    ../../protocol/gen/C/arsem_standalone
+    ../../../protocol
+    ../../../protocol/gen/C
+    ../../../protocol/gen/C/arsem_standalone
 )
 target_link_libraries(comms_mcu PRIVATE
     pico_stdlib

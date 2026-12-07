@@ -1,7 +1,8 @@
 import time
 import unittest
+from dataclasses import replace
 
-from boat.client import (Heartbeat, ImuReading, MotorReport, NodeHealthReport, RawFrameEvent,
+from boat.client import (Heartbeat, ImuReading, ImuSample, MotorReport, NodeHealthReport, RawFrameEvent,
                          RequestOutcome, TransportEvent)
 from groundstation.state import GroundStationState
 from groundstation.transports import SimulationTransport
@@ -92,6 +93,38 @@ class StateTests(unittest.TestCase):
         self.state._apply(time.monotonic(), invalid)
         self.assertEqual(self.state.imu_reading[1].status, 4)
         self.assertEqual(self.state.imu_reading[1].valid_fields, 0)
+
+    def test_on_demand_replies_feed_all_nine_plot_axes_and_failures_make_gaps(self):
+        reading = ImuReading(9, 1, 20, 2, 3, 4, 5, 7, (1, 2, 3), (4, 5, 6),
+                             (7, 8, 9), 1, 0, 1, 255, 190, (1, 1))
+        self.state._apply(10.0, reading)
+        self.state._apply(11.0, replace(reading, request_id=2, valid_fields=1,
+            accel_mg=(10, 20, 30), gyro_mrad_s=(0, 0, 0), mag_mgauss=(0, 0, 0)))
+        self.state._apply(12.0, replace(reading, request_id=3, status=4, valid_fields=0,
+            accel_mg=(0, 0, 0), gyro_mrad_s=(0, 0, 0), mag_mgauss=(0, 0, 0)))
+        times, data = self.state.imu_plot_data()
+        self.assertEqual(times, ["0.0", "1.0", "2.0"])
+        self.assertEqual(data[0], [1, 10, None])
+        self.assertEqual(data[2], [3, 30, None])
+        self.assertEqual(data[3], [4, None, None])
+        self.assertEqual(data[6], [7, None, None])
+        self.assertEqual(data[8], [9, None, None])
+
+    def test_already_stale_reply_is_gap_and_legacy_keeps_valid_axes(self):
+        reading = ImuReading(9, 1, 20, 2, 3, 4, 5001, 7, (1, 2, 3), (4, 5, 6),
+                             (7, 8, 9), 1, 0, 1, 255, 190, (1, 1))
+        self.state._apply(10.0, reading)
+        self.state._apply(11.0, ImuSample(100, (10, 20, 30), (40, 50, 60), 3, (1, 1)))
+        times, data = self.state.imu_plot_data()
+        self.assertEqual(times, ["0.0", "1.0"])
+        self.assertEqual(data[0], [None, 10])
+        self.assertEqual(data[5], [None, 60])
+        self.assertEqual(data[8], [None, None])
+
+    def test_disconnect_clears_plot_history(self):
+        self.state._apply(10.0, ImuSample(100, (1, 2, 3), (4, 5, 6), 3, (1, 1)))
+        self.state._apply(11.0, TransportEvent("disconnected", "test"))
+        self.assertEqual(self.state.imu_plot_data(), ([], [[] for _ in range(9)]))
 
 
 if __name__ == "__main__":

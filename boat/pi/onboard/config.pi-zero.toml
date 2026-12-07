@@ -1,0 +1,19 @@
+# Direct RYLR998 UART link + confirmed LSM9DS1 addresses.
+# The Pi owns I2C bus 1. No comms or sensor Pico is needed for direct IMU reads.
+[bus]
+number = 1
+hz = 100000
+
+[service]
+comms_enabled = false
+
+[lsm9ds1]
+enabled = true
+ag_address = 0x6B
+mag_address = 0x1E
+
+[sensor]
+enabled = false
+
+# Motor mailbox stays at 0x08 / component 154. If it is absent, Pi ping and
+# direct IMU requests still work; movement remains unavailable.

@@ -85,7 +85,7 @@ class BoatRouter:
         self._normal: deque[_Write] = deque()
         self._stops: deque[_Write] = deque()
         self._stop_limit = max(1, self.config.queue_limit)
-        self._poll_addresses = [self.config.motor_address]
+        self._poll_addresses = [self.config.motor_address] if self.config.motor_enabled else []
         if self.config.comms_enabled:
             self._poll_addresses.append(self.config.comms_address)
         if self.config.imu:
@@ -173,7 +173,8 @@ class BoatRouter:
                 self._queue_ping_reply(message, ingress)
                 if ingress != "comms" and self.config.comms_enabled:
                     self._queue(frame, self.config.comms_address, 1)
-                self._queue(frame, self.config.motor_address, 1)
+                if self.config.motor_enabled:
+                    self._queue(frame, self.config.motor_address, 1)
                 return True
             self._event("rejected", "only broadcast PING requests are accepted", frame)
             return False
@@ -191,7 +192,7 @@ class BoatRouter:
                 now - self.imu_last_seen > IMU_SAMPLE_MAX_AGE_SECONDS):
             self.imu_valid_fields = 0
             self._emit_health(force=True)
-        addresses = [self.config.motor_address]
+        addresses = [self.config.motor_address] if self.config.motor_enabled else []
         if self.config.comms_enabled:
             addresses.append(self.config.comms_address)
         if self.config.sensor_enabled:
@@ -208,6 +209,8 @@ class BoatRouter:
             write = self._normal.popleft()
             return self._write(write)
         self._consecutive_writes = 0
+        if not self._poll_addresses:
+            return False
         address = self._poll_addresses[self._poll_index]
         self._poll_index = (self._poll_index + 1) % len(self._poll_addresses)
         if address == -1:
@@ -473,6 +476,7 @@ class BoatRouter:
             return False
         except (LSM9DS1Error, OSError, ValueError, TypeError, OverflowError) as exc:
             self._lsm._initialized = False
+            pending.initialized = False
             pending.last_error = True
             self._event("imu_error", f"LSM9DS1 unavailable: {exc}")
             if self.clock() >= pending.deadline:
@@ -529,6 +533,7 @@ class BoatRouter:
             return False
         except (LSM9DS1Error, OSError, ValueError, TypeError, OverflowError):
             self._lsm._initialized = False
+            parent.initialized = False
             parent.last_error = True
             if self.clock() >= parent.deadline:
                 frame = self._imu_frame(fields, 3, 0, (0,) * 9, 0, "sensor")
@@ -590,6 +595,10 @@ class BoatRouter:
                             component=message["component"], sequence=message["sequence"])
 
     def _accept_request(self, original: bytes, fields: dict[str, int], ingress: str) -> bool:
+        if not self.config.motor_enabled:
+            self._reject_request(fields, ingress, result=4, state=6,
+                                 reason="motor service is disabled")
+            return False
         key = (ids.SYSTEM_GROUND, ids.COMPONENT_GROUND, fields["ground_session"])
         request_key = (*key, fields["request_id"])
         if fields["ground_session"] == 0 or fields["request_id"] == 0:

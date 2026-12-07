@@ -183,13 +183,13 @@ class DirectRadioRig:
             service_config=ServiceConfig(comms_enabled=False, poll_interval_ms=20))
         self.clock = self.rig.clock
         args = SimpleNamespace(port="pi-fake", baud=115200, local_address=1,
-            peer_address=2, network_id=18, band_hz=915000000, parameter="10,7,1,12")
+            peer_address=2, network_id=18, band_hz=915000000, parameter="9,7,1,12")
         self.pi = _make_radio_transport(args, transport_factory=lambda *a, **kw:
             LoRaModemTransport(*a, **kw, serial_factory=self.air.factory,
                 command_timeout_s=0.3, queue_limit=4))
         self.ground = LoRaModemTransport("laptop-fake", local_address=2,
             peer_address=1, network_id=18, band_hz=915000000,
-            parameter="10,7,1,12", serial_factory=self.air.factory,
+            parameter="9,7,1,12", serial_factory=self.air.factory,
             command_timeout_s=0.3, queue_limit=4)
         self.ground_delivery_cv = threading.Condition()
         self.ground_completed_deliveries = 0
@@ -347,7 +347,7 @@ def run_direct_route():
             assert expected in setup_lines[addr]
             assert b"AT+NETWORKID=18\r\n" in setup_lines[addr]
             assert b"AT+BAND=915000000\r\n" in setup_lines[addr]
-            assert b"AT+PARAMETER=10,7,1,12\r\n" in setup_lines[addr]
+            assert b"AT+PARAMETER=9,7,1,12\r\n" in setup_lines[addr]
 
         rig.settle_ground_rx()
         absolute = rig.client.set_absolute_angle(1, 1200, timeout_ms=1000, max_rate_cdeg_s=1000)

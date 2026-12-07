@@ -28,7 +28,7 @@ python -m groundstation.modem_check --port /dev/ttyACM0 --timeout 1
 - `AT+UID?\r\n` -> `+UID=<uid>\r\n` (Internal STM32 unique ID)
 - `AT+ADDRESS?\r\n` -> `+ADDRESS=2\r\n` (Default ground address)
 - `AT+NETWORKID?\r\n` -> `+NETWORKID=18\r\n` (Network ID)
-- `AT+PARAMETER?\r\n` -> `+PARAMETER=10,7,1,12\r\n` (Spreading Factor, Bandwidth, Coding Rate, Preamble)
+- `AT+PARAMETER?\r\n` -> `+PARAMETER=9,7,1,12\r\n` (Spreading Factor, Bandwidth, Coding Rate, Preamble)
 
 ## 4. Local Response vs RF Path
 - **Local Modem Response**: Receiving `+OK` confirms USB CDC, Pico UART0 forwarding, and local modem parsing.

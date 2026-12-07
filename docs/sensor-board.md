@@ -2,6 +2,11 @@
 
 The Pi is the only I2C controller. The motor Pico, sensor Pico and LSM9DS1 are addressed peripherals on the same SDA/SCL pair. The Pi receives requests from the ground station over its UART1 LoRa modem and returns measurements over that link.
 
+For the confirmed direct sensor addresses `0x6B` / `0x1E`, use
+`boat/pi/onboard/config.pi-zero.toml` and the
+[Pi Zero deployment quickstart](pi-zero-quickstart.md). The supplied config
+keeps the optional Sensor Pico disabled.
+
 ## Wiring and schematic checks
 
 Connect Pi GPIO2 SDA (header pin 3), GPIO3 SCL (pin 5) and ground to the board's corresponding signals. Start at 100 kHz with short wiring. Sensor Pico firmware defaults to GP0 SDA / GP1 SCL; change its build configuration if the board uses other GPIOs. The screenshot does not label the Pico pins or identify which IMU line is SDA, so wire from actual pin labels or the KiCad netlist rather than line colors.
@@ -69,4 +74,4 @@ imu board
 
 Readings show acceleration in mg, angular rate in mrad/s, and magnetic field in milligauss. Check validity bits before using any axis group. Missing hardware, no ready conversion, expired requests and malformed replies produce explicit failures rather than replacement measurements.
 
-See [sensor firmware](../sensor-mcu/README.md) for build and host checks, and [message contract](sensor-contract.md) for request fields and broker behavior. Physical board operation and over-air exchange require separate verification.
+See [sensor firmware](../boat/mcu/sensor-mcu/README.md) for build and host checks, and [message contract](sensor-contract.md) for request fields and broker behavior. Physical board operation and over-air exchange require separate verification.

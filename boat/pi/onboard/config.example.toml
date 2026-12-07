@@ -16,6 +16,9 @@ queue_limit = 128
 # The normal serve/SSH path keeps the comms Pico enabled. Direct radio mode
 # forces this false so it never polls or writes I2C address 0x09.
 comms_enabled = true
+# Set false to omit motor mailbox reads, ping forwarding and motor commands.
+# The --imu-only radio option disables all Pico mailboxes without editing TOML.
+motor_enabled = true
 
 # Generic six-axis register layout example. Supply the actual IMU address,
 # starting register and scale factors from its datasheet before live use.

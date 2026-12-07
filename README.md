@@ -1,5 +1,10 @@
 # ARSEM packet links
 
+For the connected Pi Zero + LSM9DS1 (`0x1E`, `0x6B`), see the
+[copy-and-run quickstart](docs/pi-zero-quickstart.md). Generate the Pi-only
+archive with `python3 scripts/build_pi_bundle.py`; run its IMU diagnostic before
+starting the boat brain and connecting the laptop groundstation.
+
 ## Codebase Architecture & Directory Structure
 
 To keep the codebase clean and logically organized, code is partitioned by deployment target:

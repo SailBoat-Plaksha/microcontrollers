@@ -2,13 +2,27 @@
 
 This package is the single Pi process that owns the shared I2C controller. It uses the frozen 64-byte unsigned MAVLink mailbox and `protocol.codec`; it does not create a second I2C controller or send RS-485 traffic.
 
+For the connected Pi Zero + LSM9DS1 at `0x6B` / `0x1E`, follow the
+[copy-and-run quickstart](../../../docs/pi-zero-quickstart.md). Build its small
+deployment archive with `python3 scripts/build_pi_bundle.py` from the repo root.
+`config.pi-zero.toml` enables that sensor; `config.example.toml` keeps optional
+hardware disabled. Run `python -m onboard.imu_check --config <config-path>` with
+the router stopped to verify identities, configuration and all three field groups.
+
+For Pi + LSM9DS1 + LoRa testing with no Pico boards connected, add `--imu-only`
+to the boat-brain command. It enables direct LSM9DS1 requests and disables
+motor, comms and Sensor Pico mailbox reads/writes, including ping forwarding.
+Real IMU errors remain visible. Use **Read IMU** in the groundstation; a returned
+`OK` IMU reply confirms the round trip. `[service] motor_enabled = false` can
+also disable only the motor service; it defaults to true for normal operation.
+
 ## Start
 
 Run these from the repository root so `protocol` and `boat` are importable:
 
 ```sh
 # Host-only simulated bus; no device nodes are opened.
-python3 -m onboard serve --simulate --config onboard/config.example.toml
+uv run --extra onboard python -m onboard serve --simulate --config boat/pi/onboard/config.example.toml
 
 # Pi service, after configuring I2C controller 1 for 100 kHz.
 uv sync --extra onboard
@@ -29,7 +43,7 @@ uv run --extra onboard python -m onboard.boat_brain --port /dev/ttyS0 --baud 115
 The default modem port is `/dev/ttyS0`, UART1 (mini UART) on the Pi Zero family.
 It uses GPIO14 TX (header pin 8) and GPIO15 RX (header pin 10) after OS pin setup.
 `/dev/serial1` is a secondary-port alias and does not mean hardware UART1.
-See [Pi UART1 setup](../docs/direct-radio.md#pi-uart1-setup) before starting.
+See [Pi UART1 setup](../../../docs/direct-radio.md#pi-uart1-setup) before starting.
 An explicit `--port` still supports a USB-UART adapter or another configured device.
 
 Direct radio mode lazily imports the shared `boat.radio.LoRaModemTransport` and
@@ -37,7 +51,7 @@ uses its frozen constructor:
 
 ```python
 LoRaModemTransport(port, baudrate=115200, *, local_address=1,
-    peer_address=2, network_id=18, band_hz=None, parameter="10,7,1,12",
+    peer_address=2, network_id=18, band_hz=None, parameter="9,7,1,12",
     serial_factory=None, command_timeout_s=3.0, send_gap_s=0.0, queue_limit=32)
 ```
 

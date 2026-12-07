@@ -104,7 +104,7 @@ before flashing. These are software defaults, not a verified physical pin map.
 
 The modem settings in `config.h` and the ground Pico's `ground-gateway/config.py`
 must match: 115200 baud, boat address 1, ground address 2, network ID 18,
-915000000 Hz and `PARAMETER=10,7,1,12`. Change the frequency for the local
+915000000 Hz and `PARAMETER=9,7,1,12`. Change the frequency for the local
 radio allocation. No radio throughput or airtime measurement has been made.
 
 The Pico SDK exposes no reset-cause value here, so `NODE_HEALTH.reset_reason`

@@ -1,5 +1,10 @@
 # Direct radio browser QA
 
+Historical fake-UART evidence: the `10,7,1,12` setting recorded below was later
+found to exceed the RYLR998's SF limit at 125 kHz. Current software defaults to
+`9,7,1,12` and rejects that invalid combination. These old fixture results do
+not establish physical modem acceptance of the recorded settings.
+
 - Tested revision: `295d936729749c01604793c52c24f2ecc1166869` (`fix(groundstation): default to direct modem and clarify optional Pico`)
 - App: NiceGUI on `127.0.0.1:8084`
 - Browser: T3 preview opened an agent-owned tab and reached the app, but `preview_snapshot` timed out twice (`Preview automation snapshot timed out after 15000ms`). The CUA browser inventory was empty, so the screenshots and interactions below used Chromium headless through Playwright as the documented fallback.

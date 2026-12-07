@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
 from pathlib import Path
 
 from boat.ids import (BUS_HZ, COMPONENT_COMMS_SENSOR, COMPONENT_MOTOR,
@@ -51,6 +54,7 @@ class ServiceConfig:
     poll_interval_ms: int = 20
     queue_limit: int = 128
     comms_enabled: bool = True
+    motor_enabled: bool = True
     imu: IMURegisterConfig | None = None
     lsm9ds1_enabled: bool = False
     lsm9ds1_ag_address: int = 0x6B
@@ -69,6 +73,8 @@ class ServiceConfig:
             raise ValueError("bus, peer and scheduler settings must be integers")
         if not isinstance(self.comms_enabled, bool):
             raise ValueError("comms_enabled must be true or false")
+        if not isinstance(self.motor_enabled, bool):
+            raise ValueError("motor_enabled must be true or false")
         if self.bus_number < 0 or self.bus_hz != BUS_HZ:
             raise ValueError("bus number must be nonnegative and bus_hz is fixed at 100000")
         if any(not isinstance(value, bool) for value in (self.lsm9ds1_enabled, self.sensor_enabled)):
@@ -113,7 +119,7 @@ class ServiceConfig:
                 ("bus", bus, {"number", "hz"}),
                 ("peers", peers, {"motor_address", "comms_address", "motor_component", "comms_component"}),
                 ("scheduler", scheduler, {"poll_interval_ms", "queue_limit"}),
-                ("service", service, {"comms_enabled"})):
+                ("service", service, {"comms_enabled", "motor_enabled"})):
             unknown = set(table) - allowed
             if unknown:
                 raise ValueError(f"unknown {table_name} settings: {sorted(unknown)}")
@@ -156,7 +162,8 @@ class ServiceConfig:
                    comms_component=peers.get("comms_component", COMPONENT_COMMS_SENSOR),
                    poll_interval_ms=scheduler.get("poll_interval_ms", 20),
                    queue_limit=scheduler.get("queue_limit", 128),
-                   comms_enabled=comms_enabled, imu=imu,
+                   comms_enabled=comms_enabled,
+                   motor_enabled=service.get("motor_enabled", True), imu=imu,
                    lsm9ds1_enabled=lsm.get("enabled", False),
                    lsm9ds1_ag_address=lsm.get("ag_address", 0x6B),
                    lsm9ds1_mag_address=lsm.get("mag_address", 0x1E),

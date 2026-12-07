@@ -8,7 +8,11 @@ Neither radio hop requires a Pico gateway. The existing comms-Pico and ground-Pi
 
 ## Start the bench
 
-Install the laptop dependencies from `groundstation/requirements.txt` and Pi dependencies from `onboard/requirements.txt`. Run from this checkout, or make it importable as described in [runbook](runbook.md).
+For a small Pi-only copy and exact startup commands, use the
+[Pi Zero quickstart](pi-zero-quickstart.md). In a full checkout, install the
+laptop with `uv sync --extra groundstation` and the Pi with
+`uv sync --extra onboard`; package locations are `ground/groundstation/` and
+`boat/pi/onboard/`.
 
 On the Pi, connect the receiving modem to its 3.3 V UART or a USB-UART adapter, then run:
 
@@ -65,7 +69,13 @@ Open `http://127.0.0.1:8080`, select **LoRa · direct USB UART**, set the adapte
 python3 -m groundstation.cli --lora /dev/ttyUSB0 --baud 115200
 ```
 
-The laptop configures local address 2 and peer 1; the Pi configures local 1 and peer 2. Both use network 18 and parameters `10,7,1,12`. Set both modules to the same frequency; a blank GUI frequency / omitted `--band-hz` preserves the module's existing band. Neither end automatically detects radio settings or falls back to another transport.
+The laptop configures local address 2 and peer 1; the Pi configures local 1 and peer 2. Both use network 18 and parameters `9,7,1,12`. Set both modules to the same frequency; a blank GUI frequency / omitted `--band-hz` preserves the module's existing band. Neither end automatically detects radio settings or falls back to another transport.
+
+The RYLR998 bandwidth/SF combinations are constrained: bandwidth 7 (125 kHz)
+supports at most SF9, bandwidth 8 (250 kHz) SF10, and bandwidth 9 (500 kHz)
+SF11. The previous `10,7,1,12` software default was invalid; use `9,7,1,12`
+on both ends. The host driver rejects invalid combinations before opening UART
+and includes the rejected setup command in modem configuration errors.
 
 Start with Ping and returned motor health/status. A local modem `+OK` is not a motor execution report. Movement remains disabled until valid, fresh motor feedback is reported. Encoder references and the existing RC/standby pin conflict still need hardware resolution before motion; [hardware checklist](hardware-checklist.md).
 
@@ -76,7 +86,7 @@ Start with Ping and returned motor health/status. A local modem `+OK` is not a m
 ```python
 LoRaModemTransport(port, baudrate=115200, *,
                    local_address=2, peer_address=1, network_id=18,
-                   band_hz=None, parameter="10,7,1,12",
+                   band_hz=None, parameter="9,7,1,12",
                    serial_factory=None, command_timeout_s=3.0,
                    send_gap_s=0.0, queue_limit=32)
 ```

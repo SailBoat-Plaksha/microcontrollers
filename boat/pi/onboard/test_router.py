@@ -235,12 +235,12 @@ class RouterTests(unittest.TestCase):
                 captured["kwargs"] = kwargs
         class Args:
             port, baud, local_address, peer_address = "/dev/serial0", 115200, 1, 2
-            network_id, band_hz, parameter = 18, None, "10,7,1,12"
+            network_id, band_hz, parameter = 18, None, "9,7,1,12"
         _make_radio_transport(Args(), Transport)
         self.assertEqual(captured["args"], ("/dev/serial0",))
         self.assertEqual(captured["kwargs"], {"baudrate": 115200, "local_address": 1,
             "peer_address": 2, "network_id": 18, "band_hz": None,
-            "parameter": "10,7,1,12"})
+            "parameter": "9,7,1,12"})
 
     def test_radio_service_bounded_handoff_cancels_unsent_motion_and_closes(self):
         cfg = ServiceConfig(comms_enabled=False)

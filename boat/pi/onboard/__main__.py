@@ -30,7 +30,9 @@ def _sim_bus(config: ServiceConfig) -> SimulatedBus:
         values = (0, 0, 1000, 0, 0, 0)
         order = "<" if config.imu.byte_order == "little" else ">"
         samples[config.imu.address] = struct.pack(f"{order}6h", *values)
-    present = (config.motor_address, config.comms_address) if config.comms_enabled else (config.motor_address,)
+    present = tuple(address for address, enabled in (
+        (config.motor_address, config.motor_enabled),
+        (config.comms_address, config.comms_enabled)) if enabled)
     return SimulatedBus(present=present, imu_samples=samples)
 
 
@@ -45,10 +47,18 @@ def _lock_bus() -> object:
     return handle
 
 
-def _run(args: argparse.Namespace) -> int:
+def _service_config(args: argparse.Namespace) -> ServiceConfig:
     config = ServiceConfig.from_toml(args.config) if args.config else ServiceConfig()
     if args.command == "radio":
         config = replace(config, comms_enabled=False)
+    if args.imu_only:
+        config = replace(config, motor_enabled=False, comms_enabled=False,
+                         sensor_enabled=False, imu=None, lsm9ds1_enabled=True)
+    return config
+
+
+def _run(args: argparse.Namespace) -> int:
+    config = _service_config(args)
     lock = _lock_bus()
     try:
         bus = _sim_bus(config) if args.simulate else SMBus2Adapter(config.bus_number)
@@ -67,6 +77,8 @@ def _run(args: argparse.Namespace) -> int:
     simulated = " SIMULATED" if args.simulate else ""
     print(f"onboard service started{simulated}; bus {config.bus_number} at {config.bus_hz} Hz",
           file=sys.stderr, flush=True)
+    if args.imu_only:
+        print("IMU-only mode; all Pico mailboxes disabled", file=sys.stderr, flush=True)
 
     def on_frame(frame: bytes) -> None:
         if args.command == "bridge":
@@ -80,6 +92,8 @@ def _run(args: argparse.Namespace) -> int:
             print(f"{event.kind}: {event.detail}", file=sys.stderr, flush=True)
         elif event.kind == "imu_sample" and args.simulate:
             print("SIMULATED IMU sample (not a physical measurement)", file=sys.stderr, flush=True)
+        elif args.imu_only and event.kind in ("imu_request", "imu_sample"):
+            print(f"{event.kind}: {event.detail}", file=sys.stderr, flush=True)
 
     outgoing = queue.Queue(maxsize=1024)
     if args.command == "bridge":
@@ -429,6 +443,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", help="TOML bus and IMU register configuration")
     parser.add_argument("--simulate", action="store_true",
                         help="use injectable simulated peers and visibly labeled simulated IMU values")
+    parser.add_argument("--imu-only", action="store_true",
+                        help="direct radio + real Pi LSM9DS1 only; disable all Pico mailbox traffic")
     parser.add_argument("--port", default="/dev/ttyS0",
                         help="modem UART device (default: /dev/ttyS0, Pi Zero UART1)")
     parser.add_argument("--baud", type=int, default=115200, help="UART baud rate for direct radio mode")
@@ -437,8 +453,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--network-id", type=int, default=18, help="shared modem network ID")
     parser.add_argument("--band-hz", type=int, default=None,
                         help="optional modem band in Hz; omitted leaves modem frequency unchanged")
-    parser.add_argument("--parameter", default="10,7,1,12", help="modem modulation parameter")
+    parser.add_argument("--parameter", default="9,7,1,12", help="modem modulation parameter")
     args = parser.parse_args(argv)
+    if args.imu_only and args.command != "radio":
+        parser.error("--imu-only requires direct radio mode")
     try:
         return _run(args)
     except (OSError, RuntimeError, ValueError, TypeError) as exc:

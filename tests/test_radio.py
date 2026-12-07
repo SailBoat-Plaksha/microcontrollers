@@ -28,7 +28,7 @@ class FakeSerial:
         self.health_override = health_override or {}
         self.commands = []
         self.settings = {"address": "0", "network": "18", "band": "915000000",
-                         "parameter": "10,7,1,12"}
+                         "parameter": "9,7,1,12"}
 
     def read(self, count):
         with self.cv:
@@ -220,7 +220,7 @@ class RadioTransportTests(unittest.TestCase):
         old, new = [], []
         transport.open(old.append)
         self.assertEqual(b"".join(instances[0].calls),
-                         b"AT+ADDRESS=2\r\nAT+NETWORKID=18\r\nAT+BAND=915000000\r\nAT+PARAMETER=10,7,1,12\r\n")
+                         b"AT+ADDRESS=2\r\nAT+NETWORKID=18\r\nAT+BAND=915000000\r\nAT+PARAMETER=9,7,1,12\r\n")
         transport.close()
         transport.open(new.append)
         payload = base64.b64encode(frame())
@@ -355,7 +355,7 @@ class RadioTransportTests(unittest.TestCase):
                         {"command_timeout_s": float("inf")},
                         {"send_gap_s": float("nan")}, {"queue_limit": True},
                         {"baudrate": True}, {"baudrate": 0},
-                        {"parameter": "10,7,1,12\r\nAT"}):
+                        {"parameter": "9,7,1,12\r\nAT"}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 LoRaModemTransport("fake", **options)
         with self.assertRaises(ValueError):
@@ -363,10 +363,27 @@ class RadioTransportTests(unittest.TestCase):
         serials = []
         transport = LoRaModemTransport("fake", serial_factory=lambda *a, **k:
             (serials.append(FakeSerial(*a, **k)) or serials[-1]),
-            command_timeout_s=.15, parameter="010, 07, 01, 12")
+            command_timeout_s=.15, parameter="009, 07, 01, 12")
         transport.open(lambda _frame: None)
-        self.assertIn(b"AT+PARAMETER=10,7,1,12\r\n", b"".join(serials[0].calls))
+        self.assertIn(b"AT+PARAMETER=9,7,1,12\r\n", b"".join(serials[0].calls))
         transport.close()
+
+    def test_invalid_sf_bandwidth_combinations_fail_before_opening_uart(self):
+        for parameter in ("10,7,1,12", "11,7,1,12", "11,8,1,12"):
+            with self.subTest(parameter=parameter), self.assertRaisesRegex(
+                    ValueError, "spreading factor is too high"):
+                LoRaModemTransport("fake", parameter=parameter,
+                    serial_factory=lambda *_a, **_k: self.fail("UART must not open"))
+        for parameter in ("9,7,1,12", "10,8,1,12", "11,9,1,12"):
+            with self.subTest(parameter=parameter):
+                LoRaModemTransport("fake", parameter=parameter)
+
+    def test_rejected_setup_reports_exact_command_and_closes_uart(self):
+        transport, serials = self.make(health_override={b"AT+PARAMETER=9,7,1,12": b"+ERR=4"})
+        with self.assertRaisesRegex(OSError, r"AT\+PARAMETER=9,7,1,12: \+ERR=4"):
+            transport.open(lambda _frame: None)
+        self.assertFalse(transport.is_connected)
+        self.assertTrue(serials[0].closed)
 
     def test_send_at_command_arbitrary_query(self):
         transport, serials = self.make()

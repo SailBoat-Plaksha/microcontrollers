@@ -1,3 +1,4 @@
 # Install on the Raspberry Pi for real I2C mode. Host tests inject UART and I2C adapters.
-smbus2>=0.4.3
+smbus2==0.5.0
 pyserial==3.5
+tomli==2.4.0; python_version < "3.11"

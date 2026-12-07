@@ -8,7 +8,7 @@ dependencies = ["pyserial==3.5"]
 
 [project.optional-dependencies]
 groundstation = ["nicegui==3.18.0"]
-onboard = ["smbus2==0.5.0"]
+onboard = ["smbus2==0.5.0", "tomli==2.4.0; python_version < '3.11'"]
 
 [project.scripts]
 boat-groundstation = "groundstation.app:main"
@@ -22,9 +22,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = [".", "ground", "boat/pi"]
-include = ["boat*", "protocol*", "onboard*", "groundstation*", "ground*"]
+include = ["boat", "protocol", "protocol.gen", "onboard", "groundstation"]
 namespaces = true
 
 [tool.setuptools.package-data]
 protocol = ["arsem.xml", "gen/*.xml", "gen/upstream/*.xml", "gen/upstream/SHA256SUMS"]
-onboard = ["config.example.toml"]
+onboard = ["*.toml"]

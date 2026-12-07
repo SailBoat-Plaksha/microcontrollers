@@ -32,7 +32,7 @@ def verify_modem(
     peer_address: int = 1,
     network_id: int = 18,
     band_hz: int | None = None,
-    parameter: str = "10,7,1,12",
+    parameter: str = "9,7,1,12",
     serial_factory: Any = None,
 ) -> dict[str, Any]:
     """Open the local modem, configure parameters, and query AT health.
@@ -120,9 +120,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--parameter",
-        default="10,7,1,12",
+        default="9,7,1,12",
         metavar="SF,BW,CR,PREAMBLE",
-        help="RF parameters (default: 10,7,1,12)",
+        help="RF parameters (default: 9,7,1,12)",
     )
     parser.add_argument("--at", metavar="COMMAND", help="send arbitrary AT command and print response")
     parser.add_argument("--json", action="store_true", help="output structured JSON")

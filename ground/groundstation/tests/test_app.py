@@ -7,6 +7,16 @@ from groundstation.state import GroundStationState
 
 
 class AppImportTests(unittest.TestCase):
+    def test_standalone_modem_defaults_match_shared_radio_driver(self):
+        state = GroundStationState()
+        pi_parameter = LoRaModemTransport("fixture-port", local_address=1, peer_address=2).parameter
+        self.assertEqual(app.DEFAULT_RADIO_PARAMETER, pi_parameter)
+        report = {"healthy": True, "checks": {}, "responses": {}}
+        with patch.object(app, "STATE", state), patch(
+                "groundstation.modem_check.verify_modem", return_value=report) as verify:
+            app._check_modem_health(port="fixture-port")
+        self.assertEqual(verify.call_args.kwargs["parameter"], pi_parameter)
+
     def test_invalid_modem_settings_are_reported_without_opening_a_port(self):
         for mode_name in ("LoRa · Pico USB UART0 (AT bridge)", "LoRa · direct USB UART"):
             for settings, expected in ((dict(local_address=70000), "Local modem address"),
@@ -41,18 +51,18 @@ class AppImportTests(unittest.TestCase):
             app.set_transport_factory("direct_radio", factory)
             transport = app.TRANSPORT_FACTORIES["direct_radio"]("/dev/fake", 115200,
                 local_address=2, peer_address=1, network_id=18,
-                band_hz=None, parameter="10,7,1,12")
+                band_hz=None, parameter="9,7,1,12")
             self.assertEqual(transport.name, "LoRa · direct USB UART")
             self.assertEqual(captured, {"port": "/dev/fake", "baud": 115200,
                 "local_address": 2, "peer_address": 1, "network_id": 18,
-                "band_hz": None, "parameter": "10,7,1,12"})
+                "band_hz": None, "parameter": "9,7,1,12"})
         finally:
             app.TRANSPORT_FACTORIES["direct_radio"] = original
 
     def test_pico_at_factory_creates_transport_with_custom_name(self):
         transport = app.TRANSPORT_FACTORIES["pico_at"](
             "/dev/ttyACM0", 115200, local_address=2, peer_address=1,
-            network_id=18, band_hz=None, parameter="10,7,1,12",
+            network_id=18, band_hz=None, parameter="9,7,1,12",
             serial_factory=MagicMock()
         )
         self.assertIsInstance(transport, LoRaModemTransport)
@@ -85,7 +95,7 @@ class AppImportTests(unittest.TestCase):
                 # 1. Pico AT bridge
                 app._connect("LoRa · Pico USB UART0 (AT bridge)", "/dev/ttyACM0", 115200, "boat-pi",
                              {"local_address": 2, "peer_address": 1, "network_id": 18,
-                              "band_hz": None, "parameter": "10,7,1,12"})
+                              "band_hz": None, "parameter": "9,7,1,12"})
                 self.assertEqual(calls[-1][0], "pico_at")
                 self.assertEqual(calls[-1][1], "/dev/ttyACM0")
                 self.assertEqual(calls[-1][3]["peer_address"], 1)
@@ -93,7 +103,7 @@ class AppImportTests(unittest.TestCase):
                 # 2. Direct USB UART
                 app._connect("LoRa · direct USB UART", "/dev/ttyUSB0", 115200, "boat-pi",
                              {"local_address": 2, "peer_address": 1, "network_id": 18,
-                              "band_hz": None, "parameter": "10,7,1,12"})
+                              "band_hz": None, "parameter": "9,7,1,12"})
                 self.assertEqual(calls[-1][0], "direct_radio")
                 self.assertEqual(calls[-1][1], "/dev/ttyUSB0")
                 self.assertEqual(calls[-1][3]["peer_address"], 1)
@@ -115,7 +125,7 @@ class AppImportTests(unittest.TestCase):
             transport = type("Transport", (), {"name": "LoRa · Pico USB UART0 (AT bridge)",
                 "check_health": lambda _self: {"healthy": True, "checks": {},
                     "responses": {"address": "+ADDRESS=2", "network_id": "+NETWORK=18",
-                        "band_hz": "+BAND=915000000", "parameter": "+PARAMETER=10,7,1,12",
+                        "band_hz": "+BAND=915000000", "parameter": "+PARAMETER=9,7,1,12",
                         "version": "+VER=RYLR998_V1.0", "uid": "+UID=0123456789AB"}}})()
             detail = ""
             def enqueue(self, event): self.event = event

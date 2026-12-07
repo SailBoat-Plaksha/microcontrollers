@@ -40,7 +40,7 @@ class CliTests(unittest.TestCase):
         with patch.object(cli, "LoRaModemTransport", return_value=sentinel) as constructor:
             self.assertIs(cli.make_transport(args), sentinel)
         constructor.assert_called_once_with("/dev/ttyACM0", 115200, local_address=2,
-            peer_address=1, network_id=18, band_hz=None, parameter="10,7,1,12")
+            peer_address=1, network_id=18, band_hz=None, parameter="9,7,1,12")
 
 
 if __name__ == "__main__":
