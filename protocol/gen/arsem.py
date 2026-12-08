@@ -640,6 +640,32 @@ enums["IMU_STATUS"][5] = EnumEntry("IMU_STATUS_REJECTED", """""")
 IMU_STATUS_ENUM_END = 6
 enums["IMU_STATUS"][6] = EnumEntry("IMU_STATUS_ENUM_END", """""")
 
+# LED_ACTION
+enums["LED_ACTION"] = Enum()
+enums["LED_ACTION"].bitmask = False
+LED_ACTION_OFF = 0
+enums["LED_ACTION"][0] = EnumEntry("LED_ACTION_OFF", """Turn the LED off and cancel any blink sequence.""")
+LED_ACTION_ON = 1
+enums["LED_ACTION"][1] = EnumEntry("LED_ACTION_ON", """Turn the LED on steadily and cancel any blink sequence.""")
+LED_ACTION_BLINK = 2
+enums["LED_ACTION"][2] = EnumEntry("LED_ACTION_BLINK", """Blink with on_ms/off_ms timing for count pulses, then turn off. count zero blinks until the next request.""")
+LED_ACTION_ENUM_END = 3
+enums["LED_ACTION"][3] = EnumEntry("LED_ACTION_ENUM_END", """""")
+
+# LED_RESULT
+enums["LED_RESULT"] = Enum()
+enums["LED_RESULT"].bitmask = False
+LED_RESULT_ACCEPTED = 0
+enums["LED_RESULT"][0] = EnumEntry("LED_RESULT_ACCEPTED", """Request applied; the status fields describe the new LED state.""")
+LED_RESULT_INVALID = 1
+enums["LED_RESULT"][1] = EnumEntry("LED_RESULT_INVALID", """Unknown action, unsupported LED, zero identifiers, or timing outside 1..10000 ms. LED state unchanged.""")
+LED_RESULT_NO_ROUTE = 2
+enums["LED_RESULT"][2] = EnumEntry("LED_RESULT_NO_ROUTE", """Sent by the Pi router: the target node is disabled or not a supported LED target.""")
+LED_RESULT_COMPLETED = 3
+enums["LED_RESULT"][3] = EnumEntry("LED_RESULT_COMPLETED", """A finite blink sequence finished and the LED is off. Same correlation as the accepting status.""")
+LED_RESULT_ENUM_END = 4
+enums["LED_RESULT"][4] = EnumEntry("LED_RESULT_ENUM_END", """""")
+
 # GPS_FIX_TYPE
 enums["GPS_FIX_TYPE"] = Enum()
 enums["GPS_FIX_TYPE"].bitmask = False
@@ -882,6 +908,8 @@ MAVLINK_MSG_ID_NODE_HEALTH = 200009
 MAVLINK_MSG_ID_REQUEST_RESULT = 200010
 MAVLINK_MSG_ID_IMU_REQUEST = 200011
 MAVLINK_MSG_ID_IMU_SAMPLE = 200012
+MAVLINK_MSG_ID_LED_REQUEST = 200013
+MAVLINK_MSG_ID_LED_STATUS = 200014
 MAVLINK_MSG_ID_HEARTBEAT = 0
 MAVLINK_MSG_ID_PING = 4
 MAVLINK_MSG_ID_SCALED_IMU = 26
@@ -1516,6 +1544,105 @@ class MAVLink_imu_sample_message(MAVLink_message):
 setattr(MAVLink_imu_sample_message, "name", mavlink_msg_deprecated_name_property())
 
 
+class MAVLink_led_request_message(MAVLink_message):
+    """
+    Ground request to set or blink an indicator LED on a daughter-
+    board Pico. Ground targets motor 1/154 or sensor 1/159; the Pi
+    router rewrites the source to 1/1 and writes it to that node's I2C
+    mailbox. The node answers with LED_STATUS.
+    """
+
+    id = MAVLINK_MSG_ID_LED_REQUEST
+    msgname = "LED_REQUEST"
+    fieldnames = ["ground_session", "request_id", "on_ms", "off_ms", "count", "target_system", "target_component", "led", "action"]
+    ordered_fieldnames = ["ground_session", "request_id", "on_ms", "off_ms", "count", "target_system", "target_component", "led", "action"]
+    fieldtypes = ["uint32_t", "uint32_t", "uint16_t", "uint16_t", "uint16_t", "uint8_t", "uint8_t", "uint8_t", "uint8_t"]
+    fielddisplays_by_name: Dict[str, str] = {}
+    fieldenums_by_name: Dict[str, str] = {"action": "LED_ACTION"}
+    fieldunits_by_name: Dict[str, str] = {"on_ms": "ms", "off_ms": "ms"}
+    native_format = bytearray(b"<IIHHHBBBB")
+    orders = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+    lengths = [1, 1, 1, 1, 1, 1, 1, 1, 1]
+    array_lengths = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    crc_extra = 197
+    unpacker = struct.Struct("<IIHHHBBBB")
+    instance_field = None
+    instance_offset = -1
+
+    def __init__(self, ground_session: int, request_id: int, on_ms: int, off_ms: int, count: int, target_system: int, target_component: int, led: int, action: int):
+        MAVLink_message.__init__(self, MAVLink_led_request_message.id, MAVLink_led_request_message.msgname)
+        self._fieldnames = MAVLink_led_request_message.fieldnames
+        self._instance_field = MAVLink_led_request_message.instance_field
+        self._instance_offset = MAVLink_led_request_message.instance_offset
+        self.ground_session = ground_session
+        self.request_id = request_id
+        self.on_ms = on_ms
+        self.off_ms = off_ms
+        self.count = count
+        self.target_system = target_system
+        self.target_component = target_component
+        self.led = led
+        self.action = action
+
+    def pack(self, mav: "MAVLink", force_mavlink1: bool = False) -> bytes:
+        return self._pack(mav, self.crc_extra, self.unpacker.pack(self.ground_session, self.request_id, self.on_ms, self.off_ms, self.count, self.target_system, self.target_component, self.led, self.action), force_mavlink1=force_mavlink1)
+
+
+# Define name on the class for backwards compatibility (it is now msgname).
+# Done with setattr to hide the class variable from mypy.
+setattr(MAVLink_led_request_message, "name", mavlink_msg_deprecated_name_property())
+
+
+class MAVLink_led_status_message(MAVLink_message):
+    """
+    Correlated LED outcome from the target node, or from the Pi router
+    when it cannot deliver the request. Targeted at the originating
+    ground client.
+    """
+
+    id = MAVLINK_MSG_ID_LED_STATUS
+    msgname = "LED_STATUS"
+    fieldnames = ["ground_session", "request_id", "boot_id", "on_ms", "off_ms", "count_remaining", "led", "action", "result", "target_system", "target_component"]
+    ordered_fieldnames = ["ground_session", "request_id", "boot_id", "on_ms", "off_ms", "count_remaining", "led", "action", "result", "target_system", "target_component"]
+    fieldtypes = ["uint32_t", "uint32_t", "uint32_t", "uint16_t", "uint16_t", "uint16_t", "uint8_t", "uint8_t", "uint8_t", "uint8_t", "uint8_t"]
+    fielddisplays_by_name: Dict[str, str] = {}
+    fieldenums_by_name: Dict[str, str] = {"action": "LED_ACTION", "result": "LED_RESULT"}
+    fieldunits_by_name: Dict[str, str] = {"on_ms": "ms", "off_ms": "ms"}
+    native_format = bytearray(b"<IIIHHHBBBBB")
+    orders = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    lengths = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    array_lengths = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    crc_extra = 178
+    unpacker = struct.Struct("<IIIHHHBBBBB")
+    instance_field = None
+    instance_offset = -1
+
+    def __init__(self, ground_session: int, request_id: int, boot_id: int, on_ms: int, off_ms: int, count_remaining: int, led: int, action: int, result: int, target_system: int, target_component: int):
+        MAVLink_message.__init__(self, MAVLink_led_status_message.id, MAVLink_led_status_message.msgname)
+        self._fieldnames = MAVLink_led_status_message.fieldnames
+        self._instance_field = MAVLink_led_status_message.instance_field
+        self._instance_offset = MAVLink_led_status_message.instance_offset
+        self.ground_session = ground_session
+        self.request_id = request_id
+        self.boot_id = boot_id
+        self.on_ms = on_ms
+        self.off_ms = off_ms
+        self.count_remaining = count_remaining
+        self.led = led
+        self.action = action
+        self.result = result
+        self.target_system = target_system
+        self.target_component = target_component
+
+    def pack(self, mav: "MAVLink", force_mavlink1: bool = False) -> bytes:
+        return self._pack(mav, self.crc_extra, self.unpacker.pack(self.ground_session, self.request_id, self.boot_id, self.on_ms, self.off_ms, self.count_remaining, self.led, self.action, self.result, self.target_system, self.target_component), force_mavlink1=force_mavlink1)
+
+
+# Define name on the class for backwards compatibility (it is now msgname).
+# Done with setattr to hide the class variable from mypy.
+setattr(MAVLink_led_status_message, "name", mavlink_msg_deprecated_name_property())
+
+
 class MAVLink_heartbeat_message(MAVLink_message):
     """
     The heartbeat message shows that a system or component is present
@@ -1727,6 +1854,8 @@ mavlink_map: Dict[int, Type[MAVLink_message]] = {
     MAVLINK_MSG_ID_REQUEST_RESULT: MAVLink_request_result_message,
     MAVLINK_MSG_ID_IMU_REQUEST: MAVLink_imu_request_message,
     MAVLINK_MSG_ID_IMU_SAMPLE: MAVLink_imu_sample_message,
+    MAVLINK_MSG_ID_LED_REQUEST: MAVLink_led_request_message,
+    MAVLINK_MSG_ID_LED_STATUS: MAVLink_led_status_message,
     MAVLINK_MSG_ID_HEARTBEAT: MAVLink_heartbeat_message,
     MAVLINK_MSG_ID_PING: MAVLink_ping_message,
     MAVLINK_MSG_ID_SCALED_IMU: MAVLink_scaled_imu_message,
@@ -2634,6 +2763,88 @@ class MAVLink(object):
 
         """
         self.send(self.imu_sample_encode(ground_session, request_id, time_boot_ms, sample_seq, acquisition_boot_id, source_boot_id, sample_age_ms, valid_fields, xacc, yacc, zacc, xgyro, ygyro, zgyro, xmag, ymag, zmag, status, path, acquisition_component, target_system, target_component), force_mavlink1=force_mavlink1)
+
+    def led_request_encode(self, ground_session: int, request_id: int, on_ms: int, off_ms: int, count: int, target_system: int, target_component: int, led: int, action: int) -> MAVLink_led_request_message:
+        """
+        Ground request to set or blink an indicator LED on a daughter-board
+        Pico. Ground targets motor 1/154 or sensor 1/159; the Pi
+        router rewrites the source to 1/1 and writes it to that node's
+        I2C mailbox. The node answers with LED_STATUS.
+
+        ground_session            : Random per-connection ground session identifier; nonzero. (type:uint32_t)
+        request_id                : Ground request identifier, nonzero, echoed in LED_STATUS. (type:uint32_t)
+        on_ms                     : Blink on time, 1..10000. Zero uses 250 ms. Ignored for ON/OFF. [ms] (type:uint16_t)
+        off_ms                    : Blink off time, 1..10000. Zero uses 250 ms. Ignored for ON/OFF. [ms] (type:uint16_t)
+        count                     : Number of blink pulses; zero blinks until the next request. Ignored for ON/OFF. (type:uint16_t)
+        target_system             : System ID of the target node. (type:uint8_t)
+        target_component          : Component ID of the target node. (type:uint8_t)
+        led                       : LED index on the node. Zero is the board status LED. (type:uint8_t)
+        action                    : Requested operation. (type:uint8_t, values:LED_ACTION)
+
+        """
+        return MAVLink_led_request_message(ground_session, request_id, on_ms, off_ms, count, target_system, target_component, led, action)
+
+    def led_request_send(self, ground_session: int, request_id: int, on_ms: int, off_ms: int, count: int, target_system: int, target_component: int, led: int, action: int, force_mavlink1: bool = False) -> None:
+        """
+        Ground request to set or blink an indicator LED on a daughter-board
+        Pico. Ground targets motor 1/154 or sensor 1/159; the Pi
+        router rewrites the source to 1/1 and writes it to that node's
+        I2C mailbox. The node answers with LED_STATUS.
+
+        ground_session            : Random per-connection ground session identifier; nonzero. (type:uint32_t)
+        request_id                : Ground request identifier, nonzero, echoed in LED_STATUS. (type:uint32_t)
+        on_ms                     : Blink on time, 1..10000. Zero uses 250 ms. Ignored for ON/OFF. [ms] (type:uint16_t)
+        off_ms                    : Blink off time, 1..10000. Zero uses 250 ms. Ignored for ON/OFF. [ms] (type:uint16_t)
+        count                     : Number of blink pulses; zero blinks until the next request. Ignored for ON/OFF. (type:uint16_t)
+        target_system             : System ID of the target node. (type:uint8_t)
+        target_component          : Component ID of the target node. (type:uint8_t)
+        led                       : LED index on the node. Zero is the board status LED. (type:uint8_t)
+        action                    : Requested operation. (type:uint8_t, values:LED_ACTION)
+
+        """
+        self.send(self.led_request_encode(ground_session, request_id, on_ms, off_ms, count, target_system, target_component, led, action), force_mavlink1=force_mavlink1)
+
+    def led_status_encode(self, ground_session: int, request_id: int, boot_id: int, on_ms: int, off_ms: int, count_remaining: int, led: int, action: int, result: int, target_system: int, target_component: int) -> MAVLink_led_status_message:
+        """
+        Correlated LED outcome from the target node, or from the Pi router
+        when it cannot deliver the request. Targeted at the
+        originating ground client.
+
+        ground_session            : ground_session from the request. (type:uint32_t)
+        request_id                : request_id from the request. (type:uint32_t)
+        boot_id                   : Boot identity of the reporting node. (type:uint32_t)
+        on_ms                     : Active blink on time; zero when not blinking. [ms] (type:uint16_t)
+        off_ms                    : Active blink off time; zero when not blinking. [ms] (type:uint16_t)
+        count_remaining           : Blink pulses still to run; zero for continuous or not blinking. (type:uint16_t)
+        led                       : LED index from the request. (type:uint8_t)
+        action                    : LED operation now in effect. (type:uint8_t, values:LED_ACTION)
+        result                    : Outcome of the request. (type:uint8_t, values:LED_RESULT)
+        target_system             : System ID of the originating ground client. (type:uint8_t)
+        target_component          : Component ID of the originating ground client. (type:uint8_t)
+
+        """
+        return MAVLink_led_status_message(ground_session, request_id, boot_id, on_ms, off_ms, count_remaining, led, action, result, target_system, target_component)
+
+    def led_status_send(self, ground_session: int, request_id: int, boot_id: int, on_ms: int, off_ms: int, count_remaining: int, led: int, action: int, result: int, target_system: int, target_component: int, force_mavlink1: bool = False) -> None:
+        """
+        Correlated LED outcome from the target node, or from the Pi router
+        when it cannot deliver the request. Targeted at the
+        originating ground client.
+
+        ground_session            : ground_session from the request. (type:uint32_t)
+        request_id                : request_id from the request. (type:uint32_t)
+        boot_id                   : Boot identity of the reporting node. (type:uint32_t)
+        on_ms                     : Active blink on time; zero when not blinking. [ms] (type:uint16_t)
+        off_ms                    : Active blink off time; zero when not blinking. [ms] (type:uint16_t)
+        count_remaining           : Blink pulses still to run; zero for continuous or not blinking. (type:uint16_t)
+        led                       : LED index from the request. (type:uint8_t)
+        action                    : LED operation now in effect. (type:uint8_t, values:LED_ACTION)
+        result                    : Outcome of the request. (type:uint8_t, values:LED_RESULT)
+        target_system             : System ID of the originating ground client. (type:uint8_t)
+        target_component          : Component ID of the originating ground client. (type:uint8_t)
+
+        """
+        self.send(self.led_status_encode(ground_session, request_id, boot_id, on_ms, off_ms, count_remaining, led, action, result, target_system, target_component), force_mavlink1=force_mavlink1)
 
     def heartbeat_encode(self, type: int, autopilot: int, base_mode: int, custom_mode: int, system_status: int, mavlink_version: int = 3) -> MAVLink_heartbeat_message:
         """

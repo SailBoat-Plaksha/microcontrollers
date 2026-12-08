@@ -31,8 +31,8 @@ include(pico_sdk_import.cmake)
 project(Servo-Chip C CXX ASM)
 
 option(BOAT_MIDSEM_DEMO "Build the I2C/MAVLink motor-node demo without startup motion" ON)
-set(MOTOR_I2C_SDA_PIN 0 CACHE STRING "I2C0 SDA GPIO for the motor Pico" )
-set(MOTOR_I2C_SCL_PIN 1 CACHE STRING "I2C0 SCL GPIO for the motor Pico" )
+set(MOTOR_I2C_SDA_PIN 0 CACHE STRING "I2C SDA GPIO (even; GP0/4/8.. use I2C0, GP2/6/10.. use I2C1)" )
+set(MOTOR_I2C_SCL_PIN 1 CACHE STRING "I2C SCL GPIO (SDA + 1)" )
 set(MOTOR_STANDBY_PIN 9 CACHE STRING "Motor driver standby GPIO; verify physical wiring" )
 set(MOTOR_M1_COUNTS_PER_REV 830 CACHE STRING "Measured sail encoder counts per output revolution" )
 set(MOTOR_M2_COUNTS_PER_REV 830 CACHE STRING "Measured rudder encoder counts per output revolution" )
@@ -44,6 +44,7 @@ set(MOTOR_M1_MAX_RATE_CDEG_S 3000 CACHE STRING "Sail rate limit in centidegrees 
 set(MOTOR_M2_MAX_RATE_CDEG_S 3000 CACHE STRING "Rudder rate limit in centidegrees per second" )
 option(MOTOR_M1_REFERENCE_VALID "Enable sail angle moves after reference calibration" OFF)
 option(MOTOR_M2_REFERENCE_VALID "Enable rudder angle moves after reference calibration" OFF)
+option(MOTOR_BENCH_SIM_FEEDBACK "Bench only: simulate encoders so moves run with LEDs instead of motors" OFF)
 
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
@@ -57,6 +58,7 @@ add_executable(Servo-Chip
         servo.c
         ../../../protocol/mavlink_min.c
         ../../../protocol/actuator_command.c
+        ../../../protocol/led_control.c
         rc_control.c
         operating_loops.c
         ../motor-mcu/adapter.c
@@ -116,6 +118,7 @@ if(BOAT_MIDSEM_DEMO)
         MOTOR_M2_MAX_RATE_CDEG_S=${MOTOR_M2_MAX_RATE_CDEG_S}
         MOTOR_M1_REFERENCE_VALID=$<BOOL:${MOTOR_M1_REFERENCE_VALID}>
         MOTOR_M2_REFERENCE_VALID=$<BOOL:${MOTOR_M2_REFERENCE_VALID}>
+        MOTOR_BENCH_SIM_FEEDBACK=$<BOOL:${MOTOR_BENCH_SIM_FEEDBACK}>
     )
 endif()
 

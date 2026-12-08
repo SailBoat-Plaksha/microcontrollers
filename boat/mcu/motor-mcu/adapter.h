@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "mavlink.h"
+#include "led_control.h"
 
 #define MOTOR_MAILBOX_ADDR 0x08u
 #define MOTOR_MAILBOX_BYTES 64u
@@ -27,6 +28,7 @@ typedef struct {
   void (*drive)(void *context, uint8_t actuator, int direction, uint8_t pwm);
   void (*stop)(void *context, uint8_t actuator);
   bool (*rc_owns_motor)(void *context);
+  void (*set_led)(void *context, bool on);  /* optional board status LED */
 } motor_adapter_io_t;
 
 typedef struct {
@@ -93,6 +95,7 @@ typedef struct {
   uint8_t rejected_snapshot[2][MOTOR_MAILBOX_BYTES];
   bool rejected_snapshot_valid[2];
   uint8_t persistent_next;
+  led_control_t led;
 } motor_adapter_t;
 
 /* Motor reference calibration must be explicit. Zero-initialized configuration disables moves. */

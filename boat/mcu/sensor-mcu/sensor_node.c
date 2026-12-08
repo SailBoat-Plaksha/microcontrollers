@@ -1,5 +1,6 @@
 #include "include/sensor_node.h"
 #include "mailbox.h"
+#include "led_control.h"
 
 #include <string.h>
 
@@ -33,6 +34,7 @@ static uint16_t valid_fields;
 static uint16_t cached_age_ms;
 static int16_t axes[9];
 static uint8_t have_sample;
+static led_control_t status_led;
 
 uint32_t sensor_node_now(const sensor_node_t *node) {
     (void)node;
@@ -50,35 +52,66 @@ static uint32_t payload_crc32(const uint8_t *data, size_t length) {
     return ~crc;
 }
 
-/* kind: 0 correlated result/reply, 1 dependency request, 2 replaceable telemetry. */
+typedef enum {
+    TX_REPLY,
+    TX_DEPENDENCY,
+    TX_LOCAL_REPLY,
+    TX_LOCAL_DEPENDENCY,
+    TX_TELEMETRY,
+} tx_kind_t;
+
+static void count_dropped_frame(sensor_node_t *node, tx_kind_t kind) {
+    switch (kind) {
+    case TX_REPLY:
+    case TX_LOCAL_REPLY:
+        node->result_drops++;
+        break;
+    case TX_DEPENDENCY:
+    case TX_LOCAL_DEPENDENCY:
+        node->dependency_drops++;
+        break;
+    case TX_TELEMETRY:
+        node->telemetry_coalesced++;
+        break;
+    }
+}
+
 static bool enqueue(sensor_node_t *node,
                     const uint8_t frame[SENSOR_FRAME_BYTES],
-                    uint8_t kind) {
+                    tx_kind_t kind) {
     if (node->count == SENSOR_QUEUE_CAPACITY) {
-        if (kind == 2) {
-            for (uint8_t i = 0; i < node->count; i++) {
-                uint8_t at = (uint8_t)((node->head + i) % SENSOR_QUEUE_CAPACITY);
-                if (node->telemetry[at]) {
-                    memcpy(node->frames[at], frame, SENSOR_FRAME_BYTES);
-                    node->telemetry_coalesced++;
-                    return true;
-                }
+        unsigned discard = node->count;
+        for (unsigned offset = 0; offset < node->count; offset++) {
+            tx_kind_t queued = node->tx_kind[(node->head + offset) % SENSOR_QUEUE_CAPACITY];
+            if (queued == TX_TELEMETRY) {
+                discard = offset;
+                break;
+            }
+            if (discard == node->count && kind != TX_TELEMETRY &&
+                (queued == TX_LOCAL_REPLY || queued == TX_LOCAL_DEPENDENCY)) {
+                discard = offset;
             }
         }
-
-        if (kind == 2) {
-            node->telemetry_coalesced++;
-        } else if (kind == 1) {
-            node->dependency_drops++;
-        } else {
-            node->result_drops++;
+        if (discard == node->count) {
+            count_dropped_frame(node, kind);
+            return false;
         }
-        return false;
+
+        /* Shed telemetry first, then old periodic IMU traffic. Preserve the
+         * order of all retained frames and keep command replies protected. */
+        count_dropped_frame(node, node->tx_kind[(node->head + discard) % SENSOR_QUEUE_CAPACITY]);
+        for (unsigned offset = discard; offset + 1 < node->count; offset++) {
+            unsigned at = (node->head + offset) % SENSOR_QUEUE_CAPACITY;
+            unsigned next = (at + 1) % SENSOR_QUEUE_CAPACITY;
+            memcpy(node->frames[at], node->frames[next], SENSOR_FRAME_BYTES);
+            node->tx_kind[at] = node->tx_kind[next];
+        }
+        node->count--;
     }
 
     uint8_t at = (uint8_t)((node->head + node->count) % SENSOR_QUEUE_CAPACITY);
     memcpy(node->frames[at], frame, SENSOR_FRAME_BYTES);
-    node->telemetry[at] = kind == 2;
+    node->tx_kind[at] = kind;
     node->count++;
     return true;
 }
@@ -98,7 +131,7 @@ static bool pack_frame(const mavlink_message_t *message,
 
 static bool queue_message(sensor_node_t *node,
                           const mavlink_message_t *message,
-                          uint8_t kind) {
+                          tx_kind_t kind) {
     uint8_t frame[SENSOR_FRAME_BYTES];
     return pack_frame(message, frame) && enqueue(node, frame, kind);
 }
@@ -163,7 +196,7 @@ static void emit_result(sensor_node_t *node,
         normalized[4], normalized[5], normalized[6], normalized[7],
         normalized[8], status, 1, 1, target_system, target_component);
 
-    if (queue_message(node, &message, 0)) {
+    if (queue_message(node, &message, entry->local ? TX_LOCAL_REPLY : TX_REPLY)) {
         (void)pack_frame(&message, entry->response);
         entry->response_ready = true;
     }
@@ -192,7 +225,7 @@ static void handle_ground_request(sensor_node_t *node,
         if (entry->digest != digest) {
             node->rejected++;
         } else if (entry->response_ready) {
-            (void)enqueue(node, entry->response, 0);
+            (void)enqueue(node, entry->response, TX_REPLY);
         }
         return;
     }
@@ -227,7 +260,7 @@ static void handle_ground_request(sensor_node_t *node,
     mavlink_msg_imu_request_pack(1, ARSEM_COMPONENT_SENSOR, &dependency,
                                  request.ground_session, request.request_id,
                                  request.timeout_ms, 0, 0, 1, 1);
-    (void)queue_message(node, &dependency, 1);
+    (void)queue_message(node, &dependency, TX_DEPENDENCY);
 }
 
 static void handle_pi_sample(sensor_node_t *node,
@@ -306,6 +339,13 @@ void sensor_node_init(sensor_node_t *node, const sensor_config_t *config) {
     pi_seq = 0;
     last_health = 0;
     last_heartbeat = 0;
+    led_control_init(&status_led, NULL, NULL, sensor_boot_id, 1, ARSEM_COMPONENT_SENSOR);
+}
+
+void sensor_node_attach_led(void (*set)(void *context, bool on), void *context) {
+    status_led.set = set;
+    status_led.context = context;
+    if (set) set(context, status_led.level);
 }
 
 bool sensor_node_request_local(sensor_node_t *node,
@@ -326,7 +366,7 @@ bool sensor_node_request_local(sensor_node_t *node,
             return false;
         }
         if (entry->response_ready) {
-            (void)enqueue(node, entry->response, 0);
+            (void)enqueue(node, entry->response, TX_LOCAL_REPLY);
         }
         return true;
     }
@@ -358,7 +398,7 @@ bool sensor_node_request_local(sensor_node_t *node,
     mavlink_message_t dependency;
     mavlink_msg_imu_request_pack(1, ARSEM_COMPONENT_SENSOR, &dependency,
                                  0, request_id, timeout_ms, 0, 0, 1, 1);
-    return queue_message(node, &dependency, 1);
+    return queue_message(node, &dependency, TX_LOCAL_DEPENDENCY);
 }
 
 bool sensor_node_receive(sensor_node_t *node,
@@ -395,6 +435,17 @@ bool sensor_node_receive(sensor_node_t *node,
         handle_ground_request(node, &message, now);
     } else if (message.msgid == MAVLINK_MSG_ID_IMU_SAMPLE) {
         handle_pi_sample(node, &message, now);
+    } else if (message.msgid == MAVLINK_MSG_ID_LED_REQUEST) {
+        mavlink_led_request_t request;
+        mavlink_msg_led_request_decode(&message, &request);
+        if (message.sysid != 1 || message.compid != 1 || request.target_system != 1 ||
+            request.target_component != ARSEM_COMPONENT_SENSOR) {
+            request.action = 0xFFu; /* answered LED_RESULT_INVALID, LED unchanged */
+            node->rejected++;
+        }
+        mavlink_message_t reply;
+        led_control_request(&status_led, &request, now, &reply);
+        (void)queue_message(node, &reply, TX_REPLY);
     } else if (message.msgid == MAVLINK_MSG_ID_PING) {
         mavlink_ping_t ping;
         mavlink_msg_ping_decode(&message, &ping);
@@ -409,7 +460,7 @@ bool sensor_node_receive(sensor_node_t *node,
             mavlink_msg_ping_pack(1, ARSEM_COMPONENT_SENSOR, &reply,
                                   ping.time_usec, ping.seq,
                                   message.sysid, message.compid);
-            (void)queue_message(node, &reply, 0);
+            (void)queue_message(node, &reply, TX_REPLY);
         } else {
             node->rejected++;
         }
@@ -423,7 +474,7 @@ void sensor_node_publish_gps(sensor_node_t *node, const mavlink_gps_raw_int_t *f
     mavlink_message_t message;
     mavlink_msg_gps_raw_int_encode(1, ARSEM_COMPONENT_SENSOR, &message, fix);
     if (node->log_sample) node->log_sample(&message);
-    (void)queue_message(node, &message, 2);
+    (void)queue_message(node, &message, TX_TELEMETRY);
 }
 
 void sensor_node_tick(sensor_node_t *node) {
@@ -438,11 +489,15 @@ void sensor_node_tick(sensor_node_t *node) {
     }
 
     expire_sample(now);
+    mavlink_message_t led_done;
+    if (led_control_tick(&status_led, now, &led_done)) {
+        (void)queue_message(node, &led_done, TX_REPLY);
+    }
     if (now - last_heartbeat >= 1000u) {
         mavlink_message_t heartbeat;
         mavlink_msg_heartbeat_pack(1, ARSEM_COMPONENT_SENSOR, &heartbeat,
                                    18, 8, 0, 0, 4);
-        (void)queue_message(node, &heartbeat, 2);
+        (void)queue_message(node, &heartbeat, TX_TELEMETRY);
         last_heartbeat = now;
     }
     if (now - last_health >= 1000u) {
@@ -451,9 +506,10 @@ void sensor_node_tick(sensor_node_t *node) {
                          node->rejected + node->timeouts;
         mavlink_message_t health;
         mavlink_msg_node_health_pack(
-            1, ARSEM_COMPONENT_SENSOR, &health, sensor_boot_id, now, node->storage_faults,
+            1, ARSEM_COMPONENT_SENSOR, &health, sensor_boot_id, now, node->storage_faults |
+                (node->gps_stale ? SENSOR_HEALTH_GPS_STALE : 0u),
             valid_fields, (uint16_t)(drops > 65535u ? 65535u : drops), 0, 0);
-        (void)queue_message(node, &health, 2);
+        (void)queue_message(node, &health, TX_TELEMETRY);
         last_health = now;
     }
 }

@@ -312,6 +312,33 @@
       <entry value="4" name="IMU_STATUS_TIMEOUT" />
       <entry value="5" name="IMU_STATUS_REJECTED" />
     </enum>
+    <enum name="LED_ACTION">
+      <description>Indicator LED operation requested by LED_REQUEST and reported by LED_STATUS.</description>
+      <entry value="0" name="LED_ACTION_OFF">
+        <description>Turn the LED off and cancel any blink sequence.</description>
+      </entry>
+      <entry value="1" name="LED_ACTION_ON">
+        <description>Turn the LED on steadily and cancel any blink sequence.</description>
+      </entry>
+      <entry value="2" name="LED_ACTION_BLINK">
+        <description>Blink with on_ms/off_ms timing for count pulses, then turn off. count zero blinks until the next request.</description>
+      </entry>
+    </enum>
+    <enum name="LED_RESULT">
+      <description>Outcome of one LED_REQUEST.</description>
+      <entry value="0" name="LED_RESULT_ACCEPTED">
+        <description>Request applied; the status fields describe the new LED state.</description>
+      </entry>
+      <entry value="1" name="LED_RESULT_INVALID">
+        <description>Unknown action, unsupported LED, zero identifiers, or timing outside 1..10000 ms. LED state unchanged.</description>
+      </entry>
+      <entry value="2" name="LED_RESULT_NO_ROUTE">
+        <description>Sent by the Pi router: the target node is disabled or not a supported LED target.</description>
+      </entry>
+      <entry value="3" name="LED_RESULT_COMPLETED">
+        <description>A finite blink sequence finished and the LED is off. Same correlation as the accepting status.</description>
+      </entry>
+    </enum>
     <enum name="GPS_FIX_TYPE">
       <description>Type of GPS fix</description>
       <entry value="0" name="GPS_FIX_TYPE_NO_GPS">
@@ -778,6 +805,32 @@
       <field type="uint8_t" name="acquisition_component">Pi component 1.</field>
       <field type="uint8_t" name="target_system">Recipient system.</field>
       <field type="uint8_t" name="target_component">Recipient component.</field>
+    </message>
+    <message id="200013" name="LED_REQUEST">
+      <description>Ground request to set or blink an indicator LED on a daughter-board Pico. Ground targets motor 1/154 or sensor 1/159; the Pi router rewrites the source to 1/1 and writes it to that node's I2C mailbox. The node answers with LED_STATUS.</description>
+      <field type="uint32_t" name="ground_session">Random per-connection ground session identifier; nonzero.</field>
+      <field type="uint32_t" name="request_id">Ground request identifier, nonzero, echoed in LED_STATUS.</field>
+      <field type="uint16_t" name="on_ms" units="ms">Blink on time, 1..10000. Zero uses 250 ms. Ignored for ON/OFF.</field>
+      <field type="uint16_t" name="off_ms" units="ms">Blink off time, 1..10000. Zero uses 250 ms. Ignored for ON/OFF.</field>
+      <field type="uint16_t" name="count">Number of blink pulses; zero blinks until the next request. Ignored for ON/OFF.</field>
+      <field type="uint8_t" name="target_system">System ID of the target node.</field>
+      <field type="uint8_t" name="target_component">Component ID of the target node.</field>
+      <field type="uint8_t" name="led">LED index on the node. Zero is the board status LED.</field>
+      <field type="uint8_t" name="action" enum="LED_ACTION">Requested operation.</field>
+    </message>
+    <message id="200014" name="LED_STATUS">
+      <description>Correlated LED outcome from the target node, or from the Pi router when it cannot deliver the request. Targeted at the originating ground client.</description>
+      <field type="uint32_t" name="ground_session">ground_session from the request.</field>
+      <field type="uint32_t" name="request_id">request_id from the request.</field>
+      <field type="uint32_t" name="boot_id">Boot identity of the reporting node.</field>
+      <field type="uint16_t" name="on_ms" units="ms">Active blink on time; zero when not blinking.</field>
+      <field type="uint16_t" name="off_ms" units="ms">Active blink off time; zero when not blinking.</field>
+      <field type="uint16_t" name="count_remaining">Blink pulses still to run; zero for continuous or not blinking.</field>
+      <field type="uint8_t" name="led">LED index from the request.</field>
+      <field type="uint8_t" name="action" enum="LED_ACTION">LED operation now in effect.</field>
+      <field type="uint8_t" name="result" enum="LED_RESULT">Outcome of the request.</field>
+      <field type="uint8_t" name="target_system">System ID of the originating ground client.</field>
+      <field type="uint8_t" name="target_component">Component ID of the originating ground client.</field>
     </message>
     <message id="0" name="HEARTBEAT">
       <description>The heartbeat message shows that a system or component is present and responding. The type and autopilot fields (along with the message component id), allow the receiving system to treat further messages from this system appropriately (e.g. by laying out the user interface based on the autopilot). This microservice is documented at https://mavlink.io/en/services/heartbeat.html</description>

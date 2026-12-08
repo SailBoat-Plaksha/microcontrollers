@@ -10,7 +10,7 @@
     #error Wrong include order: MAVLINK_ARSEM_STANDALONE.H MUST NOT BE DIRECTLY USED. Include mavlink.h from the same directory instead or set ALL AND EVERY defines from MAVLINK.H manually accordingly, including the #define MAVLINK_H call.
 #endif
 
-#define MAVLINK_ARSEM_STANDALONE_XML_HASH 5366721629908965342
+#define MAVLINK_ARSEM_STANDALONE_XML_HASH -6306519855636621615
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,7 +23,7 @@ extern "C" {
 #endif
 
 #ifndef MAVLINK_MESSAGE_CRCS
-#define MAVLINK_MESSAGE_CRCS {{0, 50, 9, 9, 0, 0, 0}, {4, 237, 14, 14, 3, 12, 13}, {24, 24, 30, 52, 0, 0, 0}, {26, 170, 22, 24, 0, 0, 0}, {200000, 139, 15, 15, 0, 0, 0}, {200001, 49, 14, 14, 3, 10, 11}, {200002, 131, 20, 20, 0, 0, 0}, {200003, 143, 10, 10, 0, 0, 0}, {200004, 158, 21, 21, 0, 0, 0}, {200005, 201, 14, 14, 0, 0, 0}, {200006, 198, 24, 24, 0, 0, 0}, {200007, 121, 11, 11, 3, 8, 9}, {200008, 188, 19, 19, 3, 14, 15}, {200009, 90, 16, 16, 0, 0, 0}, {200010, 56, 20, 20, 3, 18, 19}, {200011, 71, 15, 15, 3, 13, 14}, {200012, 32, 51, 51, 3, 49, 50}}
+#define MAVLINK_MESSAGE_CRCS {{0, 50, 9, 9, 0, 0, 0}, {4, 237, 14, 14, 3, 12, 13}, {24, 24, 30, 52, 0, 0, 0}, {26, 170, 22, 24, 0, 0, 0}, {200000, 139, 15, 15, 0, 0, 0}, {200001, 49, 14, 14, 3, 10, 11}, {200002, 131, 20, 20, 0, 0, 0}, {200003, 143, 10, 10, 0, 0, 0}, {200004, 158, 21, 21, 0, 0, 0}, {200005, 201, 14, 14, 0, 0, 0}, {200006, 198, 24, 24, 0, 0, 0}, {200007, 121, 11, 11, 3, 8, 9}, {200008, 188, 19, 19, 3, 14, 15}, {200009, 90, 16, 16, 0, 0, 0}, {200010, 56, 20, 20, 3, 18, 19}, {200011, 71, 15, 15, 3, 13, 14}, {200012, 32, 51, 51, 3, 49, 50}, {200013, 197, 18, 18, 3, 14, 15}, {200014, 178, 23, 23, 3, 21, 22}}
 #endif
 
 #include "../protocol.h"
@@ -276,6 +276,31 @@ typedef enum IMU_STATUS
 } IMU_STATUS;
 #endif
 
+/** @brief Indicator LED operation requested by LED_REQUEST and reported by LED_STATUS. */
+#ifndef HAVE_ENUM_LED_ACTION
+#define HAVE_ENUM_LED_ACTION
+typedef enum LED_ACTION
+{
+   LED_ACTION_OFF=0, /* Turn the LED off and cancel any blink sequence. | */
+   LED_ACTION_ON=1, /* Turn the LED on steadily and cancel any blink sequence. | */
+   LED_ACTION_BLINK=2, /* Blink with on_ms/off_ms timing for count pulses, then turn off. count zero blinks until the next request. | */
+   LED_ACTION_ENUM_END=3, /*  | */
+} LED_ACTION;
+#endif
+
+/** @brief Outcome of one LED_REQUEST. */
+#ifndef HAVE_ENUM_LED_RESULT
+#define HAVE_ENUM_LED_RESULT
+typedef enum LED_RESULT
+{
+   LED_RESULT_ACCEPTED=0, /* Request applied; the status fields describe the new LED state. | */
+   LED_RESULT_INVALID=1, /* Unknown action, unsupported LED, zero identifiers, or timing outside 1..10000 ms. LED state unchanged. | */
+   LED_RESULT_NO_ROUTE=2, /* Sent by the Pi router: the target node is disabled or not a supported LED target. | */
+   LED_RESULT_COMPLETED=3, /* A finite blink sequence finished and the LED is off. Same correlation as the accepting status. | */
+   LED_RESULT_ENUM_END=4, /*  | */
+} LED_RESULT;
+#endif
+
 /** @brief Type of GPS fix */
 #ifndef HAVE_ENUM_GPS_FIX_TYPE
 #define HAVE_ENUM_GPS_FIX_TYPE
@@ -444,6 +469,8 @@ typedef enum MAV_TYPE
 #include "./mavlink_msg_request_result.h"
 #include "./mavlink_msg_imu_request.h"
 #include "./mavlink_msg_imu_sample.h"
+#include "./mavlink_msg_led_request.h"
+#include "./mavlink_msg_led_status.h"
 #include "./mavlink_msg_heartbeat.h"
 #include "./mavlink_msg_ping.h"
 #include "./mavlink_msg_scaled_imu.h"
@@ -454,8 +481,8 @@ typedef enum MAV_TYPE
 
 
 #if MAVLINK_ARSEM_STANDALONE_XML_HASH == MAVLINK_PRIMARY_XML_HASH
-# define MAVLINK_MESSAGE_INFO {MAVLINK_MESSAGE_INFO_HEARTBEAT, MAVLINK_MESSAGE_INFO_PING, MAVLINK_MESSAGE_INFO_GPS_RAW_INT, MAVLINK_MESSAGE_INFO_SCALED_IMU, MAVLINK_MESSAGE_INFO_NODE_INFO, MAVLINK_MESSAGE_INFO_ACTUATOR_SETPOINT, MAVLINK_MESSAGE_INFO_ACTUATOR_STATUS, MAVLINK_MESSAGE_INFO_CONTROL_AUTHORITY, MAVLINK_MESSAGE_INFO_ENVIRONMENTAL_SAMPLE, MAVLINK_MESSAGE_INFO_POWER_STATE, MAVLINK_MESSAGE_INFO_LINK_STATUS, MAVLINK_MESSAGE_INFO_BUS_GRANT, MAVLINK_MESSAGE_INFO_ACTUATOR_REQUEST, MAVLINK_MESSAGE_INFO_NODE_HEALTH, MAVLINK_MESSAGE_INFO_REQUEST_RESULT, MAVLINK_MESSAGE_INFO_IMU_REQUEST, MAVLINK_MESSAGE_INFO_IMU_SAMPLE}
-# define MAVLINK_MESSAGE_NAMES {{ "ACTUATOR_REQUEST", 200008 }, { "ACTUATOR_SETPOINT", 200001 }, { "ACTUATOR_STATUS", 200002 }, { "BUS_GRANT", 200007 }, { "CONTROL_AUTHORITY", 200003 }, { "ENVIRONMENTAL_SAMPLE", 200004 }, { "GPS_RAW_INT", 24 }, { "HEARTBEAT", 0 }, { "IMU_REQUEST", 200011 }, { "IMU_SAMPLE", 200012 }, { "LINK_STATUS", 200006 }, { "NODE_HEALTH", 200009 }, { "NODE_INFO", 200000 }, { "PING", 4 }, { "POWER_STATE", 200005 }, { "REQUEST_RESULT", 200010 }, { "SCALED_IMU", 26 }}
+# define MAVLINK_MESSAGE_INFO {MAVLINK_MESSAGE_INFO_HEARTBEAT, MAVLINK_MESSAGE_INFO_PING, MAVLINK_MESSAGE_INFO_GPS_RAW_INT, MAVLINK_MESSAGE_INFO_SCALED_IMU, MAVLINK_MESSAGE_INFO_NODE_INFO, MAVLINK_MESSAGE_INFO_ACTUATOR_SETPOINT, MAVLINK_MESSAGE_INFO_ACTUATOR_STATUS, MAVLINK_MESSAGE_INFO_CONTROL_AUTHORITY, MAVLINK_MESSAGE_INFO_ENVIRONMENTAL_SAMPLE, MAVLINK_MESSAGE_INFO_POWER_STATE, MAVLINK_MESSAGE_INFO_LINK_STATUS, MAVLINK_MESSAGE_INFO_BUS_GRANT, MAVLINK_MESSAGE_INFO_ACTUATOR_REQUEST, MAVLINK_MESSAGE_INFO_NODE_HEALTH, MAVLINK_MESSAGE_INFO_REQUEST_RESULT, MAVLINK_MESSAGE_INFO_IMU_REQUEST, MAVLINK_MESSAGE_INFO_IMU_SAMPLE, MAVLINK_MESSAGE_INFO_LED_REQUEST, MAVLINK_MESSAGE_INFO_LED_STATUS}
+# define MAVLINK_MESSAGE_NAMES {{ "ACTUATOR_REQUEST", 200008 }, { "ACTUATOR_SETPOINT", 200001 }, { "ACTUATOR_STATUS", 200002 }, { "BUS_GRANT", 200007 }, { "CONTROL_AUTHORITY", 200003 }, { "ENVIRONMENTAL_SAMPLE", 200004 }, { "GPS_RAW_INT", 24 }, { "HEARTBEAT", 0 }, { "IMU_REQUEST", 200011 }, { "IMU_SAMPLE", 200012 }, { "LED_REQUEST", 200013 }, { "LED_STATUS", 200014 }, { "LINK_STATUS", 200006 }, { "NODE_HEALTH", 200009 }, { "NODE_INFO", 200000 }, { "PING", 4 }, { "POWER_STATE", 200005 }, { "REQUEST_RESULT", 200010 }, { "SCALED_IMU", 26 }}
 # if MAVLINK_COMMAND_24BIT
 #  include "../mavlink_get_info.h"
 # endif

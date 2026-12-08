@@ -23,12 +23,12 @@ Power down before moving wires. The tables give GPIO names **and physical header
 | In the photo | Board and firmware |
 |---|---|
 | Large perfboard on the left with the red **TB6612FNG** breakout | Motor daughter board. Use `dist/endsem/motor-pico.uf2`. With USB pointing up as pictured, Pico pin 1 (GP0) is at the top of the left row. |
-| Large perfboard on the right with the black **LSM9DS1 9-DOF** breakout | Sensor daughter board. Use `dist/endsem/sensor-pico.uf2`. With USB pointing left as pictured, Pico pin 1 (GP0) is at the left end of the bottom row. |
+| Large perfboard on the right with the black **LSM9DS1 9-DOF** breakout | Sensor daughter board. Use `dist/endsem/sensor-pico-i2c-gp4-gp5-gps-gp17.uf2` for the I²C and GPS bench wiring below. |
 | Small perfboard in the middle with the ceramic antenna marked **PA1616D** | Adafruit Ultimate GPS Breakout v3 on a separate carrier. Trace the carrier header to the labeled GPS pads for TX, VIN and GND. |
 | Loose blue board below the GPS, marked **HW-125** | Regulated SPI microSD adapter. Follow the labels beside the six-pin header, checking the back of the module if needed. |
 | Board with its power light on at the bottom | Boat Pi Zero W, `arsem0.local`. |
 
-Both daughter boards pictured carry original Raspberry Pi Pico boards (RP2040). On each Pico, pins 1, 2 and 3 are GP0, GP1 and GND, in order along the same row. With power disconnected, check whether those three pads already reach a white connector. Then check that the right board’s LSM9DS1 SDA and SCL pads reach that same bus. Use the labeled pads and a meter to identify the white connector pins before plugging into them. [Pico mechanical pinout](https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf)
+Both daughter boards pictured carry original Raspberry Pi Pico boards (RP2040). Use the labeled pads and a meter to check connections with power disconnected. The sensor bench uses Pico GP4 and GP5, with the LSM9DS1 on the same bus once connected. [Pico mechanical pinout](https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf)
 
 ### Shore radio
 
@@ -49,8 +49,8 @@ Use a data-capable USB cable from laptop to Pico and fit the modem antenna befor
 | GPIO15 RXD1, pin 10 | Boat RYLR998 TXD |
 | 3V3, pin 1 or 17 | Boat radio VDD, subject to available 3.3 V rail current |
 | GND, e.g. pin 6 | Boat radio GND and common boat logic ground |
-| GPIO2 SDA1, pin 3 | Motor Pico GP0 pin 1 **and** sensor Pico GP0 pin 1 **and** IMU SDA |
-| GPIO3 SCL1, pin 5 | Motor Pico GP1 pin 2 **and** sensor Pico GP1 pin 2 **and** IMU SCL |
+| GPIO2 SDA1, pin 3 | Motor Pico GP0 pin 1 (default), sensor Pico GP4 pin 6 (bench), and IMU SDA |
+| GPIO3 SCL1, pin 5 | Motor Pico GP1 pin 2 (default), sensor Pico GP5 pin 7 (bench), and IMU SCL |
 | Common boat ground | GND on both Picos, IMU, GPS, SD breakout, motor driver and encoders |
 
 Use 3.3 V pull-ups on SDA/SCL. Account for pull-ups already on the Pi and breakouts before adding resistors. For the bench, each boat Pico can have its own USB power and the Pi its normal 5 V power input. Join their grounds. Keep independently powered regulator outputs separate. Use exactly one supply path per breakout. The shore and boat sides communicate wirelessly and need no ground wire between them.
@@ -59,8 +59,8 @@ Use 3.3 V pull-ups on SDA/SCL. Account for pull-ups already on the Pi and breako
 
 | Sensor-board connection | Peripheral pin / purpose |
 |---|---|
-| GP5 RX, pin 7 | GPS TX, 9600 baud, 8N1 |
-| GP4 TX, pin 6 | GPS RX, optional for configuration |
+| GP17 UART0 RX, pin 22 | GPS TX, 9600 baud, 8N1 |
+| UART0 TX disabled in the bench image | GPS RX may be left disconnected |
 | 3V3 OUT pin 36 and GND | GPS VIN and GND on the Adafruit UART breakout |
 | GP12 SPI1 RX, pin 16 | microSD DO / MISO |
 | GP13, pin 17 | microSD CS / SS |
@@ -69,6 +69,8 @@ Use 3.3 V pull-ups on SDA/SCL. Account for pull-ups already on the Pi and breako
 | HW-125 VCC and GND | For the HW-125 version with an AMS1117-3.3 regulator and 74LVC125A buffer, use regulated **5 V on VCC** and common GND. When the sensor Pico is USB-powered, Pico **VBUS pin 40** can supply the adapter. Check the regulator and buffer markings or the adapter's documentation before wiring. Keep the SPI signals at **3.3 V logic**. |
 | IMU SDA and SCL | Shared Pi bus in the previous table |
 | IMU supply and GND | Use the breakout's specified input and 3.3 V I²C levels. Configure both devices for I²C mode and check the address straps. |
+
+The UART0 bench image disables SD logging. The microSD rows apply to the SD-enabled build.
 
 The config expects LSM9DS1 accelerometer/gyro at `0x6B` and magnetometer at `0x1E`. Alternate straps use `0x6A` and/or `0x1C`. Match `endsem.toml` to the actual straps. The sensor Pico reads GPS directly, publishes position or no-fix, and requests an IMU acquisition from the Pi every ten seconds. This lets the SD logger run without an open browser. [IMU wiring and addressing](sensor-board.md) · [GPS breakout pinout](https://learn.adafruit.com/adafruit-ultimate-gps/pinouts) · [HW-125 power and SPI reference](https://www.circuitstate.com/tutorials/interfacing-catalex-micro-sd-card-module-with-arduino/)
 
@@ -92,7 +94,7 @@ Encoder and receiver signal highs must suit 3.3 V Pico GPIO. Verify encoder supp
 
 ## Flash and start
 
-1. **Flash each daughter Pico.** Read the model marking. Hold BOOTSEL while connecting USB and copy the matching UF2 from `dist/endsem/` onto the mounted boot drive. Use `sensor-pico.uf2` or `motor-pico.uf2` for RP2040, and the corresponding `pico2` file for RP2350. Fit a FAT32 microSD card before powering the sensor board.
+1. **Flash each daughter Pico.** Read the model marking. Hold BOOTSEL while connecting USB and copy the matching UF2 from `dist/endsem/` onto the mounted boot drive. For the RP2040 bench wiring above, use `sensor-pico-i2c-gp4-gp5-gps-gp17.uf2` and `motor-pico.uf2`. For other boards or pin assignments, match the build options to the wired GPIOs. Fit a FAT32 microSD card for an SD-enabled build.
 2. **Prepare the shore LoRa Pico.** Install the [MicroPython firmware for the exact Pico model](https://micropython.org/download/) if needed. From the repository root, with the shore LoRa Pico attached by USB, run the commands below. Replace `/dev/ttyACM0` with the enumerated port. Install the dependencies with `python3 -m venv .venv` and `.venv/bin/pip install -e '.[groundstation]' mpremote` on a fresh laptop.
 
    ```bash
@@ -124,7 +126,7 @@ Encoder and receiver signal highs must suit 3.3 V Pico GPIO. Verify encoder supp
 | 3 | Sensor and motor Picos | Dashboard receives independent node health from sensor `1/159` and motor `1/154`. |
 | 4 | IMU | **Read IMU** succeeds directly, then **Read via Sensor Pico** returns valid fields. Tilt the board and check that acceleration changes. |
 | 5 | GPS | A GGA sentence without a fix shows **no fix**. A fix outdoors shows coordinates and satellite count. Check the receive age continues resetting. |
-| 6 | SD | Sensor health shows **SD mounted** with no loss flag. After powering down, read `SENSOR.BIN` from the card using `python3 scripts/read_sensor_log.py /path/to/SENSOR.BIN`. Look for `GPS_RAW_INT` and an `IMU_SAMPLE` with status 1 and valid fields. Every written record is synced. Bit 0 of sensor health faults means storage offline and bit 1 records log loss since boot. |
+| 6 | SD | Sensor health shows **SD mounted** with no loss flag. After powering down, read `SENSOR.BIN` from the card using `python3 scripts/read_sensor_log.py /path/to/SENSOR.BIN`. Look for `GPS_RAW_INT` and an `IMU_SAMPLE` with status 1 and valid fields. Every written record is synced. Bit 0 of sensor health faults means storage offline and bit 1 records log loss since boot, bit 2 means no valid GPS sentence for 3 s. |
 | 7 | Actuator | With motor power off, confirm feedback while turning the encoder by hand. After reference calibration and mechanical checks, exercise one actuator at a time and confirm measured position, result, and STOP. |
 
 ## Rebuild
@@ -141,3 +143,5 @@ python3 scripts/build_pi_bundle.py
 ```
 
 The images appear as `sensor_mcu.uf2` and `Servo-Chip.uf2` in their build directories. The Pi archive contains both the direct-IMU config and the two-board `endsem.toml`. For a replacement Pi, extract it in a new directory, create a Python environment, install `requirements.txt`, and start the boat brain with `--config endsem.toml`.
+
+The sensor command above builds the default GP0/GP1 variant. For the GP4/GP5 sensor bench wiring in this guide, use the [sensor README's alternate build](../boat/mcu/sensor-mcu/README.md#pico-sdk-build).

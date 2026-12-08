@@ -5,7 +5,7 @@ import argparse
 import threading
 import time
 
-from boat.client import BoatClient, ImuReading, MotorReport, NodeHealthReport, RequestOutcome
+from boat.client import BoatClient, ImuReading, LedOutcome, MotorReport, NodeHealthReport, RequestOutcome
 from boat.radio import LoRaModemTransport
 from .transports import SerialTransport, SimulationTransport, SSHTransport
 
@@ -31,6 +31,21 @@ def parse_imu(parts):
     if path not in ("direct", "board"):
         raise ValueError("IMU path must be direct or board")
     return path
+
+
+def parse_led(parts):
+    """Parse ``led motor|sensor on|off|blink [count [on_ms [off_ms]]]``."""
+    usage = "use led motor|sensor on|off|blink [count [on_ms [off_ms]]]"
+    if len(parts) < 3 or parts[0].lower() != "led":
+        raise ValueError(usage)
+    node, action = parts[1].lower(), parts[2].lower()
+    if node not in ("motor", "sensor") or action not in ("on", "off", "blink"):
+        raise ValueError(usage)
+    numbers = [int(value) for value in parts[3:]]
+    if (action != "blink" and numbers) or len(numbers) > 3:
+        raise ValueError(usage)
+    count, on_ms, off_ms = (numbers + [5, 200, 200][len(numbers):])[:3] if action == "blink" else (0, 0, 0)
+    return node, action, {"count": count, "on_ms": on_ms, "off_ms": off_ms} if action == "blink" else {}
 
 
 def build_parser():
@@ -96,6 +111,12 @@ def main():
                 elif event.state in (4, 5, 6):
                     safety["busy"] = any(item.result == 1 or bool(item.enabled)
                                           for item in safety["motors"].values())
+            elif isinstance(event, LedOutcome):
+                result = {0: "ACCEPTED", 1: "INVALID", 2: "NO_ROUTE (router)", 3: "COMPLETED"}.get(
+                    event.result, str(event.result))
+                print(f"LED request {event.request_id} from {event.source[0]}/{event.source[1]}: {result}, "
+                      f"action {('off', 'on', 'blink')[event.action] if event.action < 3 else event.action}"
+                      + (f", {event.count_remaining} blinks left" if event.count_remaining else ""))
             elif isinstance(event, ImuReading):
                 print(f"IMU request {event.request_id}: {imu_status.get(event.status, 'INVALID')} "
                       f"({event.status}), source {event.source[0]}/{event.source[1]}, "
@@ -139,7 +160,7 @@ def main():
             print("SIMULATION MODE: all sensor and motor values are generated")
         elif args.lora:
             print("Direct RYLR998 mode: +OK confirms modem acceptance; motor outcomes come from Pi/MAVLink.")
-        print("Commands: absolute <degrees> [actuator 1|2], step [degrees [actuator 1|2]], stop [actuator 1|2], imu [direct|board], ping, status, modem, quit")
+        print("Commands: absolute <degrees> [actuator 1|2], step [degrees [actuator 1|2]], stop [actuator 1|2], imu [direct|board], led motor|sensor on|off|blink [count [on_ms [off_ms]]], ping, status, modem, quit")
         while True:
             try:
                 line = input("boat> ").strip()
@@ -158,6 +179,11 @@ def main():
                     path = parse_imu(parts)
                     ticket = client.request_imu(path)
                     print(f"IMU request sent: id={ticket.request_id} session={ticket.ground_session} path={path}")
+                elif cmd == "led":
+                    node, action, options = parse_led(parts)
+                    ticket = client.set_led(node, action, **options)
+                    print(f"LED request sent: id={ticket.request_id} {node} {action}"
+                          + (f" {options['count'] or 'forever'}× {options['on_ms']}/{options['off_ms']} ms" if options else ""))
                 elif cmd == "modem":
                     check_health = getattr(transport, "check_health", None)
                     if not callable(check_health):

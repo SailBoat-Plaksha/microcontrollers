@@ -16,7 +16,8 @@ cc -std=c11 -Wall -Wextra -Werror \
   -I"$repo_root/protocol/gen/C" \
   -I"$repo_root/protocol/gen/C/arsem_standalone" \
   -I"$motor_mcu" \
-  "$motor_mcu/adapter.c" \
+  -I"$repo_root/protocol" \
+  "$motor_mcu/adapter.c" "$repo_root/protocol/led_control.c" \
   "$motor_mcu/host_harness.c" \
   -o "$out"
 "$out"
@@ -24,7 +25,8 @@ cc -std=c11 -Wall -Wextra -Werror \
   -I"$repo_root/protocol/gen/C" \
   -I"$repo_root/protocol/gen/C/arsem_standalone" \
   -I"$motor_mcu" \
-  "$motor_mcu/adapter.c" \
+  -I"$repo_root/protocol" \
+  "$motor_mcu/adapter.c" "$repo_root/protocol/led_control.c" \
   "$motor_mcu/host_stdio.c" \
   -o "$stdio_out"
 python3 "$motor_mcu/host_integration.py" "$stdio_out"
@@ -35,7 +37,8 @@ cc -std=c11 -Wall -Wextra -Werror \
   -I"$repo_root/protocol/gen/C" \
   -I"$repo_root/protocol/gen/C/arsem_standalone" \
   -I"$motor_mcu" \
-  "$motor_mcu/adapter.c" \
+  -I"$repo_root/protocol" \
+  "$motor_mcu/adapter.c" "$repo_root/protocol/led_control.c" \
   "$motor_mcu/tests/pico_mailbox_shim.c" \
   -o "$mailbox_out"
 "$mailbox_out"

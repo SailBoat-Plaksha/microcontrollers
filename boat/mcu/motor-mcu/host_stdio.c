@@ -54,7 +54,7 @@ static void print_frame(const uint8_t frame[MOTOR_MAILBOX_BYTES]) {
 
 int main(void) {
   host_io_t fake = {.fresh = {true, true}};
-  motor_adapter_io_t io = {&fake, host_now, host_count, host_fresh, host_drive, host_stop, host_rc};
+  motor_adapter_io_t io = {&fake, host_now, host_count, host_fresh, host_drive, host_stop, host_rc, NULL};
   motor_actuator_config_t config[2] = {
     {.actuator = 1, .counts_per_revolution = 36000, .max_rate_cdeg_s = 5000,
      .max_travel_cdeg = 18000, .reference_valid = true},

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol
 
 from protocol import codec
-from .ids import (COMPONENT_GROUND, COMPONENT_MOTOR, COMPONENT_PI, SYSTEM_BOAT,
+from .ids import (COMPONENT_GROUND, COMPONENT_MOTOR, COMPONENT_PI, COMPONENT_SENSOR, SYSTEM_BOAT,
                   SYSTEM_GROUND)
 
 
@@ -34,6 +34,21 @@ class Heartbeat:
     system: int
     component: int
     age: float
+
+
+@dataclass(frozen=True)
+class LedOutcome:
+    """LED_STATUS for one of this session's LED requests (node or router reply)."""
+    ground_session: int
+    request_id: int
+    boot_id: int
+    on_ms: int
+    off_ms: int
+    count_remaining: int
+    led: int
+    action: int
+    result: int
+    source: tuple[int, int]
 
 
 @dataclass(frozen=True)
@@ -149,6 +164,8 @@ class BoatClient:
     _IMU_STATUS_NAMES = {1: "OK", 2: "NOT_READY", 3: "UNAVAILABLE",
                          4: "TIMEOUT", 5: "REJECTED"}
     _IMU_PATHS = {"direct": 0, "board": 1}
+    LED_ACTIONS = {"off": 0, "on": 1, "blink": 2}
+    LED_TARGETS = {"motor": COMPONENT_MOTOR, "sensor": COMPONENT_SENSOR}
     _IMU_ALLOWED_SOURCES = {0: (SYSTEM_BOAT, COMPONENT_PI),
                             1: (SYSTEM_BOAT, 159)}
 
@@ -266,6 +283,31 @@ class BoatClient:
 
     def stop(self, actuator: int) -> RequestTicket:
         return self._movement(actuator, 3, 0, 0, 0)
+
+    def set_led(self, node: str, action: str, *, on_ms: int = 0, off_ms: int = 0,
+                count: int = 0, led: int = 0) -> RequestTicket:
+        """Send LED_REQUEST to the motor or sensor Pico; replies arrive as LedOutcome."""
+        with self._state_lock:
+            self._require_connected()
+            if node not in self.LED_TARGETS:
+                raise ValueError("LED node must be 'motor' or 'sensor'")
+            if action not in self.LED_ACTIONS:
+                raise ValueError("LED action must be 'on', 'off' or 'blink'")
+            for value, name in ((on_ms, "on_ms"), (off_ms, "off_ms")):
+                if not 0 <= value <= 10000:
+                    raise ValueError(f"{name} must be 0..10000 ms (0 = 250 ms default)")
+            self._uint(count, 16, "count")
+            self._uint(led, 8, "led")
+            if self._next_request_id > 0xFFFFFFFF:
+                raise OverflowError("request_id space exhausted for this session")
+            ticket = RequestTicket(self._next_request_id, self.ground_session)
+            self._next_request_id += 1
+            self._send("LED_REQUEST", {
+                "ground_session": ticket.ground_session, "request_id": ticket.request_id,
+                "on_ms": on_ms, "off_ms": off_ms, "count": count,
+                "target_system": SYSTEM_BOAT, "target_component": self.LED_TARGETS[node],
+                "led": led, "action": self.LED_ACTIONS[action]})
+            return ticket
 
     def request_imu(self, path: str = "direct", *, timeout_ms: int = 1000,
                     max_age_ms: int = 0) -> RequestTicket:
@@ -488,6 +530,12 @@ class BoatClient:
                 "actuator", "control_source", "result", "enabled")), now, source))
         elif name == "REQUEST_RESULT":
             self._handle_result(fields, source, now)
+        elif name == "LED_STATUS":
+            if ((fields["target_system"], fields["target_component"]) == (self.system, self.component)
+                    and fields["ground_session"] == self._session):
+                self._publish(LedOutcome(*(fields[key] for key in (
+                    "ground_session", "request_id", "boot_id", "on_ms", "off_ms",
+                    "count_remaining", "led", "action", "result")), source))
         elif name == "NODE_HEALTH":
             self._handle_health(fields, source, now)
         elif name == "SCALED_IMU":

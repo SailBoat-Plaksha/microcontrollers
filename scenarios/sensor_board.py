@@ -40,6 +40,7 @@ def _load_sensor():
         "-I" + str(ROOT / "protocol/gen/C"),
         "-I" + str(ROOT / "protocol/gen/C/arsem_standalone"),
         str(sensor_dir / "sensor_node.c"),
+        str(ROOT / "protocol/led_control.c"),
         str(sensor_dir / "mailbox_transport.c"),
         str(sensor_dir / "host/fakes/i2c.c"),
         str(ROOT / "scenarios/sensor_node_ctypes.c"), "-o", str(so)],

@@ -198,6 +198,8 @@ void motor_adapter_init(motor_adapter_t *a, const motor_adapter_io_t *io,
     if (!a->config[i].max_travel_cdeg) a->config[i].max_travel_cdeg = MOTOR_MAX_ANGLE_CDEG;
   }
   for (int i = 0; i < 2; ++i) emit_status(a, i, false);
+  led_control_init(&a->led, a->io.set_led, a->io.context, a->boot_id,
+                   MOTOR_NODE_SYSTEM, MOTOR_NODE_COMPONENT);
 }
 
 static void stop_slot(motor_adapter_t *a, int slot, uint8_t state, uint8_t result) {
@@ -228,6 +230,19 @@ bool motor_adapter_process_message(motor_adapter_t *a, const mavlink_message_t *
     mavlink_message_t reply;
     mavlink_msg_ping_pack(MOTOR_NODE_SYSTEM, MOTOR_NODE_COMPONENT, &reply,
         ping.time_usec, ping.seq, m->sysid, m->compid);
+    queue_message(a, &reply);
+    return true;
+  }
+  if (m->msgid == MAVLINK_MSG_ID_LED_REQUEST) {
+    mavlink_led_request_t led_request;
+    mavlink_msg_led_request_decode(m, &led_request);
+    mavlink_message_t reply;
+    if (m->sysid != MOTOR_PI_SYSTEM || m->compid != MOTOR_PI_COMPONENT ||
+        led_request.target_system != MOTOR_NODE_SYSTEM ||
+        led_request.target_component != MOTOR_NODE_COMPONENT) {
+      led_request.action = 0xFFu; /* answered LED_RESULT_INVALID, LED unchanged, still correlated */
+    }
+    led_control_request(&a->led, &led_request, now_ms(a), &reply);
     queue_message(a, &reply);
     return true;
   }
@@ -455,6 +470,8 @@ void motor_adapter_poll(motor_adapter_t *a) {
       emit_status(a, i, false);
     } else emit_status(a, i, false);
   }
+  mavlink_message_t led_done;
+  if (led_control_tick(&a->led, now, &led_done)) queue_message(a, &led_done);
   /* Health is a persistent event snapshot; do not flood the bounded queue. */
   if ((uint32_t)(now - a->last_health_ms) >= 1000u) {
     a->last_health_ms = now;

@@ -29,7 +29,9 @@ def _load_motor():
     subprocess.run([cc, "-std=c11", "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror",
                     "-I" + str(ROOT / "protocol/gen/C"),
                     "-I" + str(ROOT / "protocol/gen/C/arsem_standalone"),
+                    "-I" + str(ROOT / "protocol"),
                     "-I" + str(motor_dir), str(motor_dir / "adapter.c"),
+                    str(ROOT / "protocol/led_control.c"),
                     str(ROOT / "scenarios/motor_ctypes.c"), "-o", str(so)],
                    check=True, capture_output=True, text=True)
     lib = ctypes.CDLL(str(so))

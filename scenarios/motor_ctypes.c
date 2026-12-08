@@ -36,7 +36,7 @@ static bool rc_owned(void *p) { return ((scenario_motor_t *)p)->rc; }
 void *scenario_motor_create(uint32_t boot_id) {
   scenario_motor_t *m = calloc(1, sizeof(*m)); if (!m) return NULL;
   m->fresh[0] = m->fresh[1] = true;
-  motor_adapter_io_t io = {m, clock_ms, encoder, feedback, drive, stop, rc_owned};
+  motor_adapter_io_t io = {m, clock_ms, encoder, feedback, drive, stop, rc_owned, NULL};
   motor_actuator_config_t cfg[2] = {
     {.actuator=1, .zero_count=0, .counts_per_revolution=36000,
      .max_rate_cdeg_s=5000, .max_travel_cdeg=18000, .reference_valid=true},

@@ -295,6 +295,25 @@ class SimulationTransport:
                 args=(actuator, op, counter, session, req, msg["system"],
                       msg["component"], generation),
                 daemon=True, name="groundstation-simulation-command").start()
+        elif name == "LED_REQUEST":
+            target = (f["target_system"], f["target_component"])
+            known = target in ((1, 154), (1, 159))
+            valid = known and f["led"] == 0 and f["action"] <= 2 and f["ground_session"] and f["request_id"]
+            blink = valid and f["action"] == 2
+            on_ms, off_ms = (f["on_ms"] or 250, f["off_ms"] or 250) if blink else (0, 0)
+            status = {"ground_session": f["ground_session"], "request_id": f["request_id"],
+                      "boot_id": self._boot_id, "on_ms": on_ms, "off_ms": off_ms,
+                      "count_remaining": f["count"] if blink else 0, "led": f["led"],
+                      "action": f["action"] if valid else 0,
+                      "result": 0 if valid else (2 if not known else 1),
+                      "target_system": msg["system"], "target_component": msg["component"]}
+            self._emit("LED_STATUS", status, component=target[1] if known else 1)
+            if blink and f["count"]:
+                time.sleep(f["count"] * (on_ms + off_ms) / 1000.0)
+                if self.connected and generation == self._generation:
+                    self._emit("LED_STATUS", {**status, "count_remaining": 0, "on_ms": 0,
+                                              "off_ms": 0, "action": 0, "result": 3},
+                               component=target[1])
         elif name == "IMU_REQUEST":
             f = msg["fields"]
             if (f["target_system"], f["target_component"]) != (1, 1):

@@ -66,9 +66,96 @@ static bool decode_result_state(const uint8_t frame[MOTOR_MAILBOX_BYTES], uint8_
   return true;
 }
 
-int main(void) {
+static bool led_level;
+static unsigned led_writes;
+static void fake_led(void *p, bool on) { (void)p; led_level = on; led_writes++; }
+
+static void led_request(motor_adapter_t *a, uint8_t sysid, uint8_t compid, uint32_t session,
+                        uint32_t id, uint8_t action, uint16_t on_ms, uint16_t off_ms,
+                        uint16_t count, uint8_t led) {
+  mavlink_message_t msg;
+  mavlink_msg_led_request_pack(sysid, compid, &msg, session, id, on_ms, off_ms, count, 1, 154,
+                               led, action);
+  uint8_t frame[MOTOR_MAILBOX_BYTES] = {0};
+  uint8_t raw[MAVLINK_MAX_PACKET_LEN];
+  uint16_t len = mavlink_msg_to_send_buffer(raw, &msg);
+  memcpy(frame, raw, len);
+  assert(motor_adapter_receive(a, frame));
+}
+
+/* Drain the queue until the next LED_STATUS; returns false if none queued. */
+static bool next_led_status(motor_adapter_t *a, mavlink_led_status_t *out) {
+  uint8_t frame[MOTOR_MAILBOX_BYTES];
+  while (a->tx_count) {
+    mavlink_message_t message;
+    motor_adapter_mailbox_read(a, frame);
+    if (decode_message(frame, &message) && message.msgid == MAVLINK_MSG_ID_LED_STATUS) {
+      mavlink_msg_led_status_decode(&message, out);
+      return true;
+    }
+  }
+  return false;
+}
+
+static void led_scenarios(void) {
   fake_t f = {.fresh = true};
-  motor_adapter_io_t io = {&f, fake_now, fake_count, fake_fresh, fake_drive, fake_stop, fake_rc};
+  motor_adapter_io_t io = {&f, fake_now, fake_count, fake_fresh, fake_drive, fake_stop, fake_rc,
+                           fake_led};
+  motor_adapter_t a;
+  motor_adapter_init(&a, &io, NULL, 77);
+  mavlink_led_status_t st;
+  assert(!led_level);
+
+  led_request(&a, 1, 1, 5, 1, LED_ACTION_ON, 0, 0, 0, 0);
+  assert(led_level && next_led_status(&a, &st));
+  assert(st.result == LED_RESULT_ACCEPTED && st.action == LED_ACTION_ON && st.request_id == 1 &&
+         st.ground_session == 5 && st.boot_id == 77 && st.target_system == 255 &&
+         st.target_component == 190);
+
+  led_request(&a, 1, 1, 5, 2, LED_ACTION_OFF, 0, 0, 0, 0);
+  assert(!led_level && next_led_status(&a, &st) && st.action == LED_ACTION_OFF);
+
+  /* Three 100/50 ms blinks, then a COMPLETED report and LED off. */
+  f.now = 1000;
+  led_request(&a, 1, 1, 5, 3, LED_ACTION_BLINK, 100, 50, 3, 0);
+  assert(led_level && next_led_status(&a, &st));
+  assert(st.action == LED_ACTION_BLINK && st.count_remaining == 3 && st.on_ms == 100);
+  unsigned rises = 0; bool last = true, completed = false;
+  for (f.now = 1000; f.now <= 1600; f.now += 10) {
+    motor_adapter_poll(&a);
+    if (led_level && !last) rises++;
+    last = led_level;
+    while (a.tx_count) {
+      if (next_led_status(&a, &st) && st.result == LED_RESULT_COMPLETED) completed = true;
+    }
+  }
+  assert(rises == 2 && completed && !led_level && st.request_id == 3 && st.action == LED_ACTION_OFF);
+
+  /* Retransmission replays without restarting; continuous blink keeps running. */
+  led_request(&a, 1, 1, 5, 4, LED_ACTION_BLINK, 0, 0, 0, 0);
+  assert(next_led_status(&a, &st) && st.on_ms == 250 && st.count_remaining == 0);
+  unsigned writes = led_writes;
+  led_request(&a, 1, 1, 5, 4, LED_ACTION_BLINK, 0, 0, 0, 0);
+  assert(led_writes == writes && next_led_status(&a, &st) && st.result == LED_RESULT_ACCEPTED);
+  for (uint32_t end = f.now + 5000; f.now < end; f.now += 10) motor_adapter_poll(&a);
+  assert(a.led.action == LED_ACTION_BLINK);
+
+  /* Invalid: bad LED index, bad timing, ground source not rewritten by the Pi. */
+  bool level = led_level;
+  led_request(&a, 1, 1, 5, 5, LED_ACTION_ON, 0, 0, 0, 3);
+  assert(next_led_status(&a, &st) && st.result == LED_RESULT_INVALID && st.request_id == 5);
+  led_request(&a, 1, 1, 5, 6, LED_ACTION_BLINK, 20000, 10, 0, 0);
+  assert(next_led_status(&a, &st) && st.result == LED_RESULT_INVALID);
+  led_request(&a, 255, 190, 5, 7, LED_ACTION_OFF, 0, 0, 0, 0);
+  assert(next_led_status(&a, &st) && st.result == LED_RESULT_INVALID && st.request_id == 7);
+  assert(led_level == level && a.led.action == LED_ACTION_BLINK);
+  printf("motor LED scenarios: PASS (on, off, finite blink + COMPLETED, continuous, duplicate, invalid index/timing/source)\n");
+}
+
+int main(void) {
+  led_scenarios();
+  fake_t f = {.fresh = true};
+  motor_adapter_io_t io = {&f, fake_now, fake_count, fake_fresh, fake_drive, fake_stop, fake_rc, NULL};
   motor_actuator_config_t cfg[2] = {
     {.actuator = 1, .zero_count = 0, .counts_per_revolution = 36000, .max_rate_cdeg_s = 5000,
      .max_travel_cdeg = 18000, .reference_valid = true},

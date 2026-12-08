@@ -12,6 +12,7 @@
 #define RX_CAPACITY 96
 
 i2c_inst_t fake_i2c0 = {0};
+i2c_inst_t fake_i2c1 = {0};
 volatile uint32_t mode_pulse_us;
 static i2c_slave_handler_t registered_handler;
 static uint8_t tx_fifo[FIFO_CAPACITY];

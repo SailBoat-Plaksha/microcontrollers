@@ -104,6 +104,35 @@ GP9 for motor standby, 830 encoder counts per output revolution and invalid
 references. The 830 value is retained only as a disabled default; it must be
 replaced by a measured calibration before enabling movement.
 
+## Bench test without motors (LED build)
+
+`-DMOTOR_BENCH_SIM_FEEDBACK=ON` replaces the encoders with a simulated one:
+both actuators boot at 90.0°, and position moves at about 25°/s (scaled by
+PWM) in whatever direction the adapter is driving. The full MAVLink state
+machine runs unchanged, so a move reports RECEIVED → ACCEPTED → RUNNING →
+COMPLETED and STOP works. The onboard LED (GP25, non-W Pico) is driven by
+`LED_REQUEST` (on/off/blink) in every build. **Never flash this build onto
+hardware with motors.**
+
+Wire an LED + 330 Ω to GND on each direction pin:
+
+| LED | Pico pin | Lights when |
+|---|---|---|
+| Sail forward | GP12 (pin 16, AIN1) | sail angle increasing |
+| Sail backward | GP11 (pin 15, AIN2) | sail angle decreasing |
+| Rudder forward | GP13 (pin 17, BIN1) | rudder angle increasing |
+| Rudder backward | GP14 (pin 19, BIN2) | rudder angle decreasing |
+| Driver enabled (optional) | GP9 (pin 12, STBY) | any actuator driving |
+
+If the TB6612FNG is fitted, the LEDs can go on its AO1/AO2 (BO1/BO2) outputs
+instead: two LEDs antiparallel with one 470 Ω resistor, VM at ~5 V. This also
+tests the driver.
+
+From the Pi (stop `boat_brain` first; it polls the same mailbox), copy
+`scripts/motor_i2c_bench.py` and `protocol/gen/arsem.py` into one directory
+and run `python3 motor_i2c_bench.py scan|ping|watch|demo`, or
+`move sail --step 30`, `move rudder --abs 45`, `stop sail`.
+
 ## Integration
 
 `main.c` starts `motor_mcu_start(sail_motor, rudder_motor)` after motor and RC

@@ -20,7 +20,9 @@ ALLOWED_MESSAGES = {
     "GPS_RAW_INT", "HEARTBEAT", "PING", "SCALED_IMU", "NODE_INFO", "ACTUATOR_STATUS",
     "CONTROL_AUTHORITY", "LINK_STATUS", "ACTUATOR_REQUEST", "NODE_HEALTH",
     "REQUEST_RESULT", "ENVIRONMENTAL_SAMPLE", "POWER_STATE", "IMU_REQUEST", "IMU_SAMPLE",
+    "LED_REQUEST", "LED_STATUS",
 }
+LED_RESULT_INVALID, LED_RESULT_NO_ROUTE = 1, 2
 IMU_SAMPLE_MAX_AGE_SECONDS = 5.0
 TERMINAL_STATES = {4, 5, 6}
 
@@ -160,14 +162,16 @@ class BoatRouter:
         if (message["system"], message["component"]) != (ids.SYSTEM_GROUND, ids.COMPONENT_GROUND):
             self._event("rejected", "command source must be ground 255/190", frame)
             return False
-        if ingress == "comms" and message["name"] not in ("PING", "ACTUATOR_REQUEST"):
-            self._event("rejected", "comms ingress accepts only PING and ACTUATOR_REQUEST", frame)
+        if ingress == "comms" and message["name"] not in ("PING", "ACTUATOR_REQUEST", "LED_REQUEST"):
+            self._event("rejected", "comms ingress accepts only PING, ACTUATOR_REQUEST and LED_REQUEST", frame)
             return False
         name, fields = message["name"], message["fields"]
         if name == "ACTUATOR_REQUEST":
             return self._accept_request(frame, fields, ingress)
         if name == "IMU_REQUEST":
             return self._accept_imu_request(frame, fields, ingress)
+        if name == "LED_REQUEST":
+            return self._accept_led_request(frame, fields, ingress)
         if name == "PING":
             if (fields["target_system"], fields["target_component"]) == (0, 0):
                 self._queue_ping_reply(message, ingress)
@@ -732,6 +736,45 @@ class BoatRouter:
                    int(record.get("state", 0)) not in TERMINAL_STATES
                    for key, record in self._requests.items())
 
+    def _accept_led_request(self, original: bytes, fields: dict[str, int], ingress: str) -> bool:
+        """Forward an LED command to the motor or sensor mailbox; the node answers LED_STATUS."""
+        target = (fields["target_system"], fields["target_component"])
+        routes = {}
+        if self.config.motor_enabled:
+            routes[(ids.SYSTEM_BOAT, self.config.motor_component)] = self.config.motor_address
+        if self.config.sensor_enabled:
+            routes[(ids.SYSTEM_BOAT, self.config.sensor_component)] = self.config.sensor_address
+        if fields["ground_session"] == 0 or fields["request_id"] == 0:
+            self._reject_led(fields, ingress, LED_RESULT_INVALID, "ground_session and request_id must be nonzero")
+            return False
+        address = routes.get(target)
+        if address is None:
+            self._reject_led(fields, ingress, LED_RESULT_NO_ROUTE,
+                             f"no enabled LED target {target[0]}/{target[1]}")
+            return False
+        local = bytearray(original)
+        local[5], local[6] = ids.SYSTEM_BOAT, ids.COMPONENT_PI
+        self._refresh_crc(local)
+        if not self._queue(bytes(local), address, 1):
+            self._reject_led(fields, ingress, LED_RESULT_NO_ROUTE, "mailbox write queue is full")
+            return False
+        self._event("led_request", f"LED request {fields['request_id']} queued for {target[0]}/{target[1]}",
+                    bytes(local))
+        return True
+
+    def _reject_led(self, fields: dict[str, int], route: str, result: int, reason: str) -> None:
+        frame = codec.encode("LED_STATUS", {
+            "ground_session": fields["ground_session"], "request_id": fields["request_id"],
+            "boot_id": self.boot_id, "on_ms": 0, "off_ms": 0, "count_remaining": 0,
+            "led": fields["led"], "action": 0, "result": result,
+            "target_system": ids.SYSTEM_GROUND, "target_component": ids.COMPONENT_GROUND},
+            system=ids.SYSTEM_BOAT, component=ids.COMPONENT_PI, sequence=self._next_sequence())
+        if route == "comms" and self.config.comms_enabled:
+            self._queue(frame, self.config.comms_address, 1)
+        else:
+            self.on_frame(frame)
+        self._event("rejected", reason, frame, (ids.SYSTEM_BOAT, ids.COMPONENT_PI))
+
     def _reject_request(self, fields: dict[str, int], route: str, *, result: int,
                         state: int, reason: str) -> None:
         key = (ids.SYSTEM_GROUND, ids.COMPONENT_GROUND, fields["ground_session"], fields["request_id"])
@@ -1131,8 +1174,8 @@ class BoatRouter:
             return
         self.snapshots.setdefault(source, {})[name] = bytes(frame)
         self.on_frame(frame)
-        if (self.config.comms_enabled and source[1] == self.config.motor_component and
-                name != "REQUEST_RESULT"):
+        if (self.config.comms_enabled and name != "REQUEST_RESULT" and
+                (source[1] == self.config.motor_component or name == "LED_STATUS")):
             self._queue(frame, self.config.comms_address, 1)
         self._event("frame", f"forwarded {name} from {source[0]}/{source[1]}", frame, source)
 

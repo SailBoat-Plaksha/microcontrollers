@@ -17,6 +17,10 @@
 #ifndef MOTOR_I2C_SCL_PIN
 #define MOTOR_I2C_SCL_PIN 1
 #endif
+/* RP2040/RP2350 pin mux: GP0/1, GP4/5, ... are I2C0; GP2/3, GP6/7, ... are I2C1. */
+#define MOTOR_I2C_INSTANCE (((MOTOR_I2C_SDA_PIN) / 2) % 2 ? i2c1 : i2c0)
+_Static_assert((MOTOR_I2C_SDA_PIN) % 2 == 0 && (MOTOR_I2C_SCL_PIN) == (MOTOR_I2C_SDA_PIN) + 1,
+               "SDA must be an even GPIO with SCL on the next GPIO");
 #ifndef MOTOR_STANDBY_PIN
 #define MOTOR_STANDBY_PIN 9
 #endif
@@ -50,6 +54,24 @@
 #ifndef MOTOR_M2_MAX_RATE_CDEG_S
 #define MOTOR_M2_MAX_RATE_CDEG_S 3000
 #endif
+#ifndef MOTOR_BENCH_SIM_FEEDBACK
+#define MOTOR_BENCH_SIM_FEEDBACK 0
+#endif
+#ifndef MOTOR_STATUS_LED_PIN
+#define MOTOR_STATUS_LED_PIN 25      /* LED_REQUEST led 0; Pico (non-W) onboard LED */
+#endif
+
+#if MOTOR_BENCH_SIM_FEEDBACK
+/* Bench build without motors/encoders: position is integrated from the drive
+ * command, so the real adapter state machine runs and LEDs on the IN1/IN2
+ * pins show direction. Never flash this build onto a boat with motors. */
+#define SIM_COUNTS_PER_REV 3600      /* 1 count = 0.1 degree */
+#define SIM_START_COUNT 900          /* both actuators boot at 90.0 degrees */
+#define SIM_FULL_PWM_CDEG_S 2500     /* below the 3000 cdeg/s default rate limit */
+#endif
+#if !MOTOR_BENCH_SIM_FEEDBACK && (MOTOR_I2C_SDA_PIN) >= 2 && (MOTOR_I2C_SDA_PIN) <= 5
+#error "GP2..GP5 are the encoder inputs; I2C may use them only in the MOTOR_BENCH_SIM_FEEDBACK build"
+#endif
 
 typedef struct {
   mState *motors[2];
@@ -57,6 +79,12 @@ typedef struct {
   volatile uint8_t encoder_state[2];
   volatile bool feedback_valid[2];
   bool drive_active[2];
+#if MOTOR_BENCH_SIM_FEEDBACK
+  int8_t sim_direction[2];
+  uint8_t sim_pwm[2];
+  int32_t sim_remainder[2];
+  uint32_t sim_last_ms;
+#endif
 } pico_motor_io_t;
 
 static pico_motor_io_t motor_io;
@@ -146,6 +174,10 @@ static void pico_drive(void *context, uint8_t actuator, int direction, uint8_t p
   gpio_put(m->backward_pin, direction < 0);
   pwmWrite(m->pwm_pin, pwm);
   io->drive_active[index] = true;
+#if MOTOR_BENCH_SIM_FEEDBACK
+  io->sim_direction[index] = (int8_t)(direction > 0 ? 1 : direction < 0 ? -1 : 0);
+  io->sim_pwm[index] = pwm;
+#endif
   pico_update_standby(io);
 }
 
@@ -158,7 +190,32 @@ static void pico_stop(void *context, uint8_t actuator) {
   gpio_put(m->forward_pin, 0);
   gpio_put(m->backward_pin, 0);
   io->drive_active[index] = false;
+#if MOTOR_BENCH_SIM_FEEDBACK
+  io->sim_direction[index] = 0;
+  io->sim_pwm[index] = 0;
+#endif
   pico_update_standby(io);
+}
+
+#if MOTOR_BENCH_SIM_FEEDBACK
+static void sim_advance(pico_motor_io_t *io) {
+  uint32_t now = pico_now(io);
+  uint32_t dt = now - io->sim_last_ms;
+  io->sim_last_ms = now;
+  for (int i = 0; i < 2; ++i) {
+    if (!io->sim_direction[i]) { io->sim_remainder[i] = 0; continue; }
+    /* cdeg/s scales with PWM; counts are 10 cdeg, so 10000 remainder units per count. */
+    int32_t speed = (int32_t)SIM_FULL_PWM_CDEG_S * io->sim_pwm[i] / 128;
+    io->sim_remainder[i] += io->sim_direction[i] * speed * (int32_t)dt;
+    io->counts[i] += io->sim_remainder[i] / 10000;
+    io->sim_remainder[i] %= 10000;
+  }
+}
+#endif
+
+static void pico_set_led(void *context, bool on) {
+  (void)context;
+  gpio_put(MOTOR_STATUS_LED_PIN, on);
 }
 
 static bool pico_rc_owns(void *context) {
@@ -217,6 +274,17 @@ void motor_mcu_start(mState *sail, mState *rudder) {
   gpio_init(MOTOR_STANDBY_PIN);
   gpio_set_dir(MOTOR_STANDBY_PIN, GPIO_OUT);
   gpio_put(MOTOR_STANDBY_PIN, 0);
+#if MOTOR_BENCH_SIM_FEEDBACK
+  for (int i = 0; i < 2; ++i) {
+    mState *m = motor_io.motors[i];
+    motor_io.counts[i] = SIM_START_COUNT;
+    motor_io.feedback_valid[i] = true;
+    gpio_put(m->forward_pin, 0);
+    gpio_put(m->backward_pin, 0);
+    pwmWrite(m->pwm_pin, 0);
+  }
+  motor_io.sim_last_ms = pico_now(&motor_io);
+#else
   gpio_add_raw_irq_handler_masked((1u << motor_io.motors[0]->encoder_pin1) |
                                   (1u << motor_io.motors[0]->encoder_pin2) |
                                   (1u << motor_io.motors[1]->encoder_pin1) |
@@ -239,7 +307,18 @@ void motor_mcu_start(mState *sail, mState *rudder) {
     gpio_put(m->backward_pin, 0);
     pwmWrite(m->pwm_pin, 0);
   }
+#endif
 
+#if MOTOR_BENCH_SIM_FEEDBACK
+  motor_actuator_config_t config[2] = {
+    {.actuator = 1, .zero_count = 0, .counts_per_revolution = SIM_COUNTS_PER_REV,
+     .max_rate_cdeg_s = MOTOR_M1_MAX_RATE_CDEG_S, .max_travel_cdeg = MOTOR_M1_MAX_TRAVEL_CDEG,
+     .reference_valid = true},
+    {.actuator = 2, .zero_count = 0, .counts_per_revolution = SIM_COUNTS_PER_REV,
+     .max_rate_cdeg_s = MOTOR_M2_MAX_RATE_CDEG_S, .max_travel_cdeg = MOTOR_M2_MAX_TRAVEL_CDEG,
+     .reference_valid = true}
+  };
+#else
   motor_actuator_config_t config[2] = {
     {.actuator = 1, .zero_count = MOTOR_M1_ZERO_COUNT, .counts_per_revolution = MOTOR_M1_COUNTS_PER_REV,
      .max_rate_cdeg_s = MOTOR_M1_MAX_RATE_CDEG_S, .max_travel_cdeg = MOTOR_M1_MAX_TRAVEL_CDEG,
@@ -248,8 +327,11 @@ void motor_mcu_start(mState *sail, mState *rudder) {
      .max_rate_cdeg_s = MOTOR_M2_MAX_RATE_CDEG_S, .max_travel_cdeg = MOTOR_M2_MAX_TRAVEL_CDEG,
      .reference_valid = MOTOR_M2_REFERENCE_VALID != 0}
   };
+#endif
   motor_adapter_io_t io = {&motor_io, pico_now, pico_read_count, pico_feedback_fresh,
-                           pico_drive, pico_stop, pico_rc_owns};
+                           pico_drive, pico_stop, pico_rc_owns, pico_set_led};
+  gpio_init(MOTOR_STATUS_LED_PIN);
+  gpio_set_dir(MOTOR_STATUS_LED_PIN, GPIO_OUT);
   motor_adapter_init(&adapter, &io, config, get_rand_32());
   motor_adapter_mailbox_read(&adapter, tx_frame);
   tx_position = 0;
@@ -259,8 +341,8 @@ void motor_mcu_start(mState *sail, mState *rudder) {
   gpio_set_function(MOTOR_I2C_SCL_PIN, GPIO_FUNC_I2C);
   gpio_pull_up(MOTOR_I2C_SDA_PIN);
   gpio_pull_up(MOTOR_I2C_SCL_PIN);
-  i2c_init(i2c0, 100000u);
-  i2c_slave_init(i2c0, MOTOR_MAILBOX_ADDR, i2c_event);
+  i2c_init(MOTOR_I2C_INSTANCE, 100000u);
+  i2c_slave_init(MOTOR_I2C_INSTANCE, MOTOR_MAILBOX_ADDR, i2c_event);
 }
 
 void motor_mcu_service(void) {
@@ -279,6 +361,9 @@ void motor_mcu_service(void) {
   }
   restore_interrupts(irq_state);
   if (rx_error) adapter.rx_errors++;
+#if MOTOR_BENCH_SIM_FEEDBACK
+  sim_advance(&motor_io);
+#endif
   if (ready) motor_adapter_receive(&adapter, incoming);
   motor_adapter_poll(&adapter);
   irq_state = save_and_disable_interrupts();

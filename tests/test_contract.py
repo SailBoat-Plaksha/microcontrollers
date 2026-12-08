@@ -23,8 +23,8 @@ def field_values(message_id):
 
 class ProtocolContract(unittest.TestCase):
     def test_crc_values_and_frame_sizes(self):
-        expected = {**dict(zip(range(200000, 200013),
-                               (139, 49, 131, 143, 158, 201, 198, 121, 188, 90, 56, 71, 32))),
+        expected = {**dict(zip(range(200000, 200015),
+                               (139, 49, 131, 143, 158, 201, 198, 121, 188, 90, 56, 71, 32, 197, 178))),
                     0: 50, 4: 237, 24: 24, 26: 170}
         self.assertEqual(set(codec.MESSAGES), set(expected))
         for message_id, crc_extra in expected.items():

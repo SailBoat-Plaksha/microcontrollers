@@ -8,6 +8,7 @@ import time
 
 from boat.client import BoatClient, ImuReading
 from boat.radio import LoRaModemTransport
+from .gps_dashboard import build_gps_panel
 from .state import STATE, TransportLog
 from .transports import SerialTransport, SimulationTransport, SSHTransport
 
@@ -105,6 +106,7 @@ def _connect(mode, port, baud, ssh_host, radio_settings=None):
             STATE.uncertain, STATE.busy, STATE.feedback_valid = True, False, False
             STATE.motor_report = STATE.motor_health = None
             STATE.gps = None
+            STATE.gps_history.clear()
             STATE.imu_reading = None
             STATE.imu.clear()
             STATE.nodes.clear()
@@ -228,7 +230,7 @@ def _send_at_command_action(command_str, port=None, baud=115200):
     return resp
 
 
-def _client_action(method, *args):
+def _client_action(method, *args, **kwargs):
     with _ACTION_LOCK:
         with STATE.lock:
             client = STATE.client
@@ -237,14 +239,14 @@ def _client_action(method, *args):
             raise RuntimeError("Connect a transport first.")
         if not getattr(client.transport, "is_connected", True):
             raise ConnectionError("Transport reader is closed; reconnect and inspect fresh status.")
-        if method in {"set_absolute_angle", "step"} and not STATE.can_move():
+        if method in {"set_absolute_angle", "step"} and not STATE.can_move_actuator(args[0]):
             raise RuntimeError("movement disabled until fresh, valid motor feedback is available and the motor is idle")
         if method in {"set_absolute_angle", "step", "stop"}:
             with STATE.lock:
                 STATE.busy = True
                 STATE.uncertain = True
         try:
-            result = getattr(client, method)(*args)
+            result = getattr(client, method)(*args, **kwargs)
         except ValueError:
             with STATE.lock:
                 STATE.busy = False
@@ -307,6 +309,8 @@ def build_ui(ui):
                 send_at_btn = ui.button("Send AT")
                 at_response = ui.label("").classes("text-sm font-mono text-slate-700 self-center")
 
+        refresh_gps = build_gps_panel(ui)
+
         with ui.row().classes("w-full flex-wrap items-stretch"):
             with ui.card().classes("grow basis-80 min-w-0"):
                 ui.label("Actuator control").classes("text-lg font-medium")
@@ -315,16 +319,20 @@ def build_ui(ui):
                     actuator = ui.select({1: "Sail", 2: "Rudder"}, value=1, label="Actuator").classes("w-40")
                     absolute = ui.number("Absolute angle (degrees)", value=0, min=-327.67,
                                          max=327.67, step=0.01, precision=2).classes("w-56")
-                    absolute_btn = ui.button("Set absolute angle", color="primary")
+                    absolute_btn = ui.button("Go to absolute", color="primary")
                 with ui.row().classes("w-full flex-wrap items-end gap-3"):
-                    step_size = ui.number("Step size (degrees)", value=5, min=0.01,
-                                          max=327.67, step=0.5, precision=2).classes("w-48")
-                    left_btn = ui.button("− Step")
-                    right_btn = ui.button("+ Step")
+                    step_size = ui.number("Degrees", value=15, min=0.01,
+                                          max=180, step=0.5, precision=2).classes("w-48")
+                    left_btn = ui.button("Backward 15°")
+                    right_btn = ui.button("Forward 15°")
                     stop_btn = ui.button("STOP", color="negative")
                     for button in (absolute_btn, left_btn, right_btn, stop_btn):
                         button.disable()
                 motor_text = ui.label("Motor: no status").classes("whitespace-pre-wrap text-sm")
+                disabled_text = ui.label("").classes("text-sm text-amber-800")
+                ui.label("Command history").classes("font-medium")
+                history_text = ui.label("No commands sent.").classes("whitespace-pre-wrap text-sm")
+                notified = set()
             with ui.card().classes("grow basis-80 min-w-0"):
                 ui.label("Nodes").classes("text-lg font-medium")
                 node_labels = {}
@@ -338,7 +346,25 @@ def build_ui(ui):
                             node_labels[key] = ui.label("No heartbeat/status").classes("whitespace-pre-wrap text-sm")
 
         with ui.card().classes("w-full"):
-            gps_text = ui.label("GPS · waiting for sensor board")
+            ui.label("Board LEDs").classes("text-lg font-medium")
+            ui.label("LED_REQUEST over LoRa → Pi → I²C to the selected Pico's status LED (GP25). The Pico answers LED_STATUS.").classes("text-sm")
+            with ui.row().classes("w-full flex-wrap items-end gap-3"):
+                led_node = ui.select({"motor": "Motor Pico", "sensor": "Sensor Pico"}, value="motor",
+                                     label="Board").classes("w-40")
+                led_on_btn = ui.button("LED on", color="primary")
+                led_off_btn = ui.button("LED off")
+            with ui.row().classes("w-full flex-wrap items-end gap-3"):
+                led_on_ms = ui.number("On (ms)", value=200, min=1, max=10000, precision=0).classes("w-28")
+                led_off_ms = ui.number("Off (ms)", value=200, min=1, max=10000, precision=0).classes("w-28")
+                led_count = ui.number("Blinks (0 = forever)", value=5, min=0, max=65535, precision=0).classes("w-44")
+                led_blink_btn = ui.button("Blink", color="primary")
+            for button in (led_on_btn, led_off_btn, led_blink_btn):
+                button.disable()
+            ui.label("LED history").classes("font-medium")
+            led_history_text = ui.label("No LED commands sent.").classes("whitespace-pre-wrap text-sm")
+            led_notified = set()
+
+        with ui.card().classes("w-full"):
             ui.label("On-demand IMU · Pi acquisition owner").classes("text-lg font-medium")
             with ui.row().classes("w-full flex-wrap items-center gap-2"):
                 read_imu_btn = ui.button("Read IMU", color="primary")
@@ -398,15 +424,7 @@ def build_ui(ui):
                 mode_badge.classes(replace="rounded px-3 py-2 font-semibold " +
                     ("bg-emerald-100 text-emerald-950" if connected else "bg-amber-100 text-amber-950"))
                 detail_label.set_text(STATE.detail + (" · SIMULATED VALUES" if simulation else ""))
-                gps_summary = "GPS · waiting for sensor board"
-                if connected and STATE.gps:
-                    received, fix = STATE.gps
-                    position = "no fix"
-                    if fix["fix_type"] >= 2:
-                        position = f'{fix["lat"] / 1e7:.6f}°, {fix["lon"] / 1e7:.6f}°'
-                    gps_summary = (f'GPS · {position} · {fix["satellites_visible"]} satellites'
-                                   f' · received {now - received:.0f} s ago')
-                gps_text.set_text(gps_summary)
+                refresh_gps(connected, STATE.gps, STATE.gps_history, now)
                 can_move = STATE.can_move()
                 absolute_btn.set_enabled(can_move)
                 left_btn.set_enabled(can_move)
@@ -435,21 +453,36 @@ def build_ui(ui):
                 absolute_btn.set_enabled(selected_move)
                 left_btn.set_enabled(selected_move)
                 right_btn.set_enabled(selected_move)
-                if selected_report:
-                    m = selected_report
-                    age = max(0.0, now - STATE.motor_report_at.get(selected_actuator, now))
-                    measured = (f"{m.measured_position_cdeg / 100:.2f}°" if STATE.feedback_valid
-                                else "invalid")
-                    motor_text.set_text(
-                        f"{('Sail' if selected_actuator == 1 else 'Rudder')} · source {m.source[0]}/{m.source[1]} · sample age {age:.1f}s\n"
-                        f"Measured: {measured} · requested: {m.requested_position_cdeg / 100:.2f}°\n"
-                        f"Enabled: {bool(m.enabled)} · faults: 0x{m.fault_flags:04x} · result: {m.result}\n"
-                        f"Feedback valid: {STATE.feedback_valid} · busy: {STATE.busy} · outcome uncertain: {STATE.uncertain}"
-                        + ("\nSTALE FEEDBACK · movement disabled" if age > 5.0 else "")
-                        + ("\nSIMULATED MEASUREMENTS" if simulation else ""))
-                else:
-                    motor_text.set_text(f"{('Sail' if selected_actuator == 1 else 'Rudder')}: no measured status; movement disabled." +
-                                        ("\nSIMULATION MODE" if simulation else ""))
+                disabled_text.set_text("" if selected_move else ("Connect a transport first" if not connected else "Actuator busy" if STATE.busy else "Waiting for fresh motor status"))
+                lines = []
+                for aid, name in ((1, "Sail"), (2, "Rudder")):
+                    m = STATE.motor_reports.get(aid)
+                    if m:
+                        age = max(0.0, now - STATE.motor_report_at.get(aid, now))
+                        lines.append(f"{name} · measured {m.measured_position_cdeg / 100:.2f}° · target {m.requested_position_cdeg / 100:.2f}° · driving {'yes' if m.enabled else 'no'} · faults 0x{m.fault_flags:04x} · age {age:.1f}s")
+                    else:
+                        lines.append(f"{name} · no measured status")
+                motor_text.set_text("\n".join(lines) + ("\nSIMULATED MEASUREMENTS" if simulation else ""))
+                records = STATE.command_history(20)
+                history_text.set_text("\n".join(f"{'✓' if r.success is True else '✗' if r.success is False else '◌'} {max(0, now-r.sent_at):.1f}s · {'Sail' if r.actuator == 1 else 'Rudder'} · {r.kind} {r.degrees:g}° · {r.state} · {r.result} · {r.reason}" for r in records) or "No commands sent.")
+                for r in records:
+                    key = (r.request_id, r.sent_at)
+                    if r.done and key not in notified:
+                        notified.add(key)
+                        ui.notify(f"{r.kind}: {r.state} {r.reason}", type="positive" if r.success else "negative")
+                for button in (led_on_btn, led_off_btn, led_blink_btn):
+                    button.set_enabled(connected)
+                led_records = STATE.led_history(10)
+                led_history_text.set_text("\n".join(
+                    f"{'✓' if r.success is True else '✗' if r.success is False else '◌'} {max(0, now - r.sent_at):.1f}s · "
+                    f"{'Motor' if r.node == 'motor' else 'Sensor'} Pico · {r.action}{(' ' + r.detail) if r.detail else ''} · {r.state}"
+                    + (f" · {r.reason}" if r.reason else "") for r in led_records) or "No LED commands sent.")
+                for r in led_records:
+                    key = (r.request_id, r.sent_at)
+                    if r.done and key not in led_notified:
+                        led_notified.add(key)
+                        ui.notify(f"{'Motor' if r.node == 'motor' else 'Sensor'} LED {r.action}: {r.state} {r.reason}",
+                                  type="positive" if r.success else "negative")
                 for source, label in node_labels.items():
                     if source == (1, 158) and (STATE.mode.startswith("LoRa · direct USB UART") or
                                                STATE.mode.startswith("LoRa · Pico USB UART0")):
@@ -466,6 +499,7 @@ def build_ui(ui):
                         h += " · SD offline" if health.fault_flags & 1 else " · SD mounted"
                         if health.fault_flags & 2:
                             h += " · log loss since boot"
+                        h += " · GPS stale" if health.fault_flags & 4 else " · GPS live"
                     link = node.get("link")
                     errors = ("link errors unknown" if link is None else
                               f"link RX/TX errors {link['rx_errors']}/{link['tx_errors']}")
@@ -561,13 +595,43 @@ def build_ui(ui):
         at_input.on("keydown.enter", on_send_at)
         read_imu_btn.on_click(lambda: _call_background(_client_action, "request_imu", "direct"))
         read_board_imu_btn.on_click(lambda: _call_background(_client_action, "request_imu", "board"))
-        absolute_btn.on_click(lambda: _call_background(_client_action, "set_absolute_angle",
-                                                        int(actuator.value), round(float(absolute.value) * 100)))
-        left_btn.on_click(lambda: _call_background(_client_action, "step", int(actuator.value),
-                                                    -round(float(step_size.value) * 100)))
-        right_btn.on_click(lambda: _call_background(_client_action, "step", int(actuator.value),
-                                                     round(float(step_size.value) * 100)))
-        stop_btn.on_click(lambda: _call_background(_client_action, "stop", int(actuator.value)))
+        def send_command(kind):
+            aid = int(actuator.value)
+            try:
+                degrees = 0.0 if kind == "stop" else float(absolute.value if kind == "absolute" else step_size.value)
+                if kind in ("forward", "backward") and not 0 < degrees <= 180:
+                    raise ValueError("Degrees must be greater than 0 and at most 180.")
+                method = {"forward": "step", "backward": "step", "absolute": "set_absolute_angle", "stop": "stop"}[kind]
+                args = (aid,) if kind == "stop" else (aid, round(degrees * 100) * (-1 if kind == "backward" else 1))
+                ticket = _client_action(method, *args)
+                STATE.record_command(ticket, aid, kind, degrees)
+            except Exception as exc:
+                STATE.record_send_failure(aid, kind, locals().get("degrees", 0.0), str(exc))
+                ui.notify(str(exc), type="negative")
+        step_size.on_value_change(lambda e: (right_btn.set_text(f"Forward {e.value}°"), left_btn.set_text(f"Backward {e.value}°")))
+        absolute_btn.on_click(lambda: send_command("absolute"))
+        left_btn.on_click(lambda: send_command("backward"))
+        right_btn.on_click(lambda: send_command("forward"))
+        stop_btn.on_click(lambda: send_command("stop"))
+
+        def send_led(action):
+            node = led_node.value
+            detail = ""
+            kwargs = {}
+            try:
+                if action == "blink":
+                    kwargs = {"on_ms": int(led_on_ms.value or 0), "off_ms": int(led_off_ms.value or 0),
+                              "count": int(led_count.value or 0)}
+                    detail = (f"{kwargs['count']}× " if kwargs["count"] else "forever ") + \
+                             f"{kwargs['on_ms']}/{kwargs['off_ms']} ms"
+                ticket = _client_action("set_led", node, action, **kwargs)
+                STATE.record_led(ticket, node, action, detail)
+            except Exception as exc:
+                STATE.record_led_failure(node, action, detail, str(exc))
+                ui.notify(str(exc), type="negative")
+        led_on_btn.on_click(lambda: send_led("on"))
+        led_off_btn.on_click(lambda: send_led("off"))
+        led_blink_btn.on_click(lambda: send_led("blink"))
         export_btn.on_click(lambda: ui.download(STATE.jsonl().encode("utf-8"), "boat-trace.jsonl"))
         ui.timer(0.25, refresh)
 
