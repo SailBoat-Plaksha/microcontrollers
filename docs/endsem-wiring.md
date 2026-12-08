@@ -28,7 +28,7 @@ Power down before moving wires. The tables give GPIO names **and physical header
 | Loose blue board below the GPS, marked **HW-125** | Regulated SPI microSD adapter. Follow the labels beside the six-pin header, checking the back of the module if needed. |
 | Board with its power light on at the bottom | Boat Pi Zero W, `arsem0.local`. |
 
-Both daughter boards pictured carry original Raspberry Pi Pico boards (RP2040). Use the labeled pads and a meter to check connections with power disconnected. The sensor bench uses Pico GP4 and GP5, with the LSM9DS1 on the same bus once connected. [Pico mechanical pinout](https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf)
+Both daughter boards pictured carry original Raspberry Pi Pico boards (RP2040). Leave the sensor board’s two blank connectors unused. Use the labeled pads and a meter to check connections with power disconnected. The sensor bench uses Pico GP4 and GP5, with the LSM9DS1 on the same bus once connected. [Pico mechanical pinout](https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf)
 
 ### Shore radio
 
@@ -73,6 +73,8 @@ Use 3.3 V pull-ups on SDA/SCL. Account for pull-ups already on the Pi and breako
 The UART0 bench image disables SD logging. The microSD rows apply to the SD-enabled build.
 
 The config expects LSM9DS1 accelerometer/gyro at `0x6B` and magnetometer at `0x1E`. Alternate straps use `0x6A` and/or `0x1C`. Match `endsem.toml` to the actual straps. The sensor Pico reads GPS directly, publishes position or no-fix, and requests an IMU acquisition from the Pi every ten seconds. This lets the SD logger run without an open browser. [IMU wiring and addressing](sensor-board.md) · [GPS breakout pinout](https://learn.adafruit.com/adafruit-ultimate-gps/pinouts) · [HW-125 power and SPI reference](https://www.circuitstate.com/tutorials/interfacing-catalex-micro-sd-card-module-with-arduino/)
+
+If continuity shows a different I²C or GPS UART pin assignment, configure `SENSOR_I2C`, `SENSOR_I2C_SDA_PIN`, `SENSOR_I2C_SCL_PIN`, `SENSOR_GPS_UART`, `SENSOR_GPS_UART_TX_PIN` and `SENSOR_GPS_UART_RX_PIN` to match the board.
 
 ### Motor daughter board
 
